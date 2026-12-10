@@ -6,8 +6,8 @@
 |---|---|---|---|---|---|
 | M0 | Research consolidation | Inventory, consolidated research, traceability matrix | — | Owner approval | **Done** |
 | M1 | Mac environment | uv, CPython 3.12 arm64, toolchain, preflight | — | Gates green | **Done** |
-| M2 | Architecture & scaffolding | ADR-0001–0006, package layout, event envelope, config/modes, secrets, redaction, secret-scan hook, contracts, import-boundary tests | D1–D2 specs (done by Gemini) | ADRs approved | **Awaiting approval** |
-| M3 | Broker abstraction | `BrokerPort`, Groww adapter (read-only first), rate limiter, token lifecycle, fake broker for tests | D3 scaffold on mocks | No order endpoint reachable outside adapter; rate-limit tests | Next |
+| M2 | Architecture & scaffolding | ADR-0001–0006, package layout, event envelope, config/modes, secrets, redaction, secret-scan hook, contracts, import-boundary tests | D1–D2 specs (done by Gemini) | ADRs approved | **Done** |
+| M3 | Broker abstraction | `BrokerPort`, Groww adapter (read-only first), rate limiter, token lifecycle, fake broker for tests | D3 scaffold on mocks | No order endpoint reachable outside adapter; rate-limit tests | **Awaiting approval** |
 | M4 | Market data ingestion & validation | Free EOD data source (T-01a), validation, P1 process skeleton, heartbeats | D4–D6 | Bad data rejected with events | |
 | M5 | Storage | SQLite WAL schemas (`market/trading/control.db`), Parquet history, backups | — | Single-writer + restore test | |
 | M6 | Features | NumPy feature kernels, no look-ahead tests | — | Point-in-time tests | |

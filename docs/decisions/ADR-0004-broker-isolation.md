@@ -1,6 +1,6 @@
 # ADR-0004: Broker Isolation Behind a Port
 
-- **Status:** Proposed (M2, 2026-12-10)
+- **Status:** Accepted (M2, 2026-12-10; owner approval 2026-12-10)
 - **Sources:** CLAUDE.md §5 ("strategy engine must not depend directly on Groww SDK methods"); G08 Engine 5; contradictions C-07, C-14, C-18
 
 ## Decision

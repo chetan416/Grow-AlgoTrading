@@ -16,6 +16,7 @@ import os
 from collections.abc import Mapping
 from datetime import date
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -36,6 +37,10 @@ class Settings(BaseSettings):
     compliance_record_path: Path = Path("config/compliance_record.json")
     groww_data_enabled: bool = Field(
         default=False, description="Use Groww market-data APIs (requires the paid plan, C-18)"
+    )
+    groww_auth_method: Literal["manual_token", "approval"] = Field(
+        default="manual_token",
+        description="How the daily Groww token is obtained; both need a human each day (ADR-0007)",
     )
     duckdb_memory_limit_gb: float = Field(default=2.0, gt=0, le=8)
     min_free_disk_gb: float = Field(default=10.0, ge=1)

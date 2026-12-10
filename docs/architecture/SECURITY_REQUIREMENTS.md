@@ -21,11 +21,12 @@ Groww API key/secret, TOTP seed, daily access token, alert-bot token, account id
 | SEC-09 | LIVE requires config + confirmation phrase in env + signed compliance record; UI cannot activate | `config/settings.py` `assert_mode_permitted`; tests | **Done (M2)** |
 | SEC-10 | Data files and backups 0600, under ignored `data/`; FileVault on | `.gitignore`; storage layer (M5) | Partly (FileVault verified M0) |
 | SEC-11 | AI tooling has no keys and no execution path | Process rule; secret scan; `research-assistant` is OFFLINE in registry | Ongoing |
-| SEC-12 | Tokens refreshed within Groww's rate limits; expiry at 06:00 IST handled; never logged | Broker adapter (M3) | Planned |
+| SEC-12 | Tokens refreshed within Groww's rate limits; expiry at 06:00 IST handled; never logged | `broker/groww/auth.py` `TokenManager`; tokens registered with the redactor; 120/24 h budget | **Done (M3)** |
 | SEC-13 | No secrets in screenshots/reports | Redaction applied to all report/export paths (M11) | Planned |
 
 ## 3. Owner actions
 
+0. **Groww credentials for M3 testing:** store either today's access token (`GROWW_ACCESS_TOKEN`) or the API key + secret in Keychain with the commands in `tools/groww_readonly_check.py`; never paste them into chat.
 1. **`.env` in the repo root** (created outside Claude, never opened by Claude, git-ignored, mode 600): move its values into Keychain, then delete the file:
    `security add-generic-password -s growalgo -a <SECRET_NAME> -w` (prompts for the value; nothing on the command line or in shell history).
 2. Keep the pre-commit hook enabled; do not use `git commit --no-verify`.

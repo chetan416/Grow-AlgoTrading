@@ -28,6 +28,8 @@ KEYCHAIN_SERVICE = "growalgo"
 
 class SecretName(StrEnum):
     GROWW_API_KEY = "GROWW_API_KEY"
+    # Daily token pasted by the owner from Groww's Trading APIs page (ADR-0007 §3).
+    GROWW_ACCESS_TOKEN = "GROWW_ACCESS_TOKEN"  # noqa: S105 - a name, not a value; secret-scan: allow
     GROWW_API_SECRET = "GROWW_API_SECRET"  # noqa: S105 - a name, not a value; secret-scan: allow
     GROWW_TOTP_SECRET = "GROWW_TOTP_SECRET"  # noqa: S105 - a name, not a value; secret-scan: allow
     ALERT_BOT_TOKEN = "ALERT_BOT_TOKEN"  # noqa: S105 - a name, not a value

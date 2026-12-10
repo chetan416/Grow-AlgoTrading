@@ -1,6 +1,6 @@
 # ADR-0002: Persistence, Single-Writer Databases and the Event Log
 
-- **Status:** Proposed (M2, 2026-12-10)
+- **Status:** Accepted (M2, 2026-12-10; owner approval 2026-12-10)
 - **Sources:** G07 §3, G08 Engine 3, G15 §2.5/2.16; CLAUDE.md §8 (persist intents), Control Center prompt §5 (traceability)
 
 ## Decision

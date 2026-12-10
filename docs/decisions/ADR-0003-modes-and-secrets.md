@@ -1,6 +1,6 @@
 # ADR-0003: Trading Modes, LIVE Activation Guard and Secret Handling
 
-- **Status:** Proposed (M2, 2026-12-10)
+- **Status:** Accepted (M2, 2026-12-10; owner approval 2026-12-10)
 - **Sources:** CLAUDE.md §9, §11; G09 #15; G15 §2.15; contradiction C-14
 
 ## Decision — modes

@@ -250,7 +250,7 @@ All six G12 rows were recomputed and match: CNC ₹1L **29.33 bps**; CNC ₹25k 
 | **C-11** | SQLite version | G15: "SQLite 3.54.0 verified" | Python's `sqlite3` links **3.43.1** | Local measurement | Base requirements on 3.43 features (WAL, `VACUUM INTO`, `UPSERT`, `RETURNING` are all available). Re-check with the uv-managed Python in M1. | **Resolved in M1:** uv-managed CPython 3.12.16 links SQLite 3.54.1. |
 | **C-12** | Memory budget | G15: ~4.5 GB headroom; DuckDB 4 GB cap | Observed: 8.5 GB swap in use | Local measurement | DuckDB default **2 GB**; research sessions with browsers closed; memory-pressure monitor. | Owner's working habits. |
 | **C-13** | Disk capacity | G07/G15 assume space for 2–8 GB lake + env | Observed: **2.3 GiB free** | Local measurement | **Free ≥ 40 GB before M1** (owner action). | — |
-| **C-14** | TOTP flow | G02: unattended TOTP "Supported" | Groww curl: TOTP "requires daily approval"; Groww SDK page: "No Expiry" | Groww's own pages conflict | Design auth so a **human approval step is possible every morning**; treat unattended TOTP as a convenience that may be withdrawn. Ask Groww. | **[RBC]** |
+| **C-14** | TOTP flow | G02: unattended TOTP "Supported" | Groww curl: TOTP "requires daily approval"; Groww SDK page: "No Expiry" | Groww's own pages conflict | Design auth so a **human approval step is possible every morning**; treat unattended TOTP as a convenience that may be withdrawn. Ask Groww. **Update 2026-12-10 (M3):** the current curl docs say both API-key flows (secret and TOTP) "Requires daily approval"; "No Expiry" no longer appears on the pages read. ADR-0007 implements manual-token and daily-approval flows only. | **[RBC]** |
 | **C-15** | Static IP rules | G02/G03: once-per-7-days change limit, on Groww dashboard | Not stated on Groww API doc pages read | Likely exchange standards | Plan as if true; ask Groww. | **[RBC]** |
 | **C-16** | Where paper trading runs | G15: local Mac for paper/shadow | G07: hybrid, VPS for production | Paper trading sends no orders; static IP may not be required for data-only APIs | Run paper locally if data APIs work without a whitelisted IP; otherwise decide VPS earlier. | **[RBC]** |
 | **C-17** | uvloop | G04/G07: "essential" | Network/broker latency dominates; SDK may run its own threads | — | Optional; add only after measurement. | None. |
@@ -282,6 +282,10 @@ All six G12 rows were recomputed and match: CNC ₹1L **29.33 bps**; CNC ₹25k 
 - **Q19.** Is a whitelisted static IP required for **data-only** APIs (live data, historical candles, portfolio reads), or only for order APIs? (C-16)
 - **Q20.** Exact format rules for `order_reference_id` (hyphens allowed?) and the scope/window of GA007 duplicate detection. (C-07; refines Q16)
 - **Q21.** Is MCX available via the API? (C-02 — low priority)
+- **Q20 update (M3):** the order-create docs state "8 to 20 length alphanumeric string with atmost two hypens (-)"; our references use no hyphens. The GA007 duplicate window remains unknown.
+- **Q22.** What timezone are naive timestamps in (`created_at`, `exchange_time`, token `expiry`)? We assume IST [UA]. (M3)
+- **Q23.** Order status semantics: is `OPEN` (used in examples) a real status? Does `EXECUTED` ever mean partially executed? We map unrecognised or contradictory combinations to `UNKNOWN`. (M3)
+- **Q24.** Token request `timestamp`: string (docs) or integer (SDK)? We send an integer, as the SDK does. (M3)
 
 ### 13.2 For the owner
 

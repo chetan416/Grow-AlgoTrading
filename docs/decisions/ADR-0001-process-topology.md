@@ -1,6 +1,6 @@
 # ADR-0001: Modular Monolith with Four Runtime Processes
 
-- **Status:** Proposed (M2, 2026-12-10) — owner approval pending
+- **Status:** Accepted (M2, 2026-12-10; owner approval 2026-12-10)
 - **Supersedes:** the Streamlit monitoring choice in `MAC_INFRASTRUCTURE.md` §3 and `CONSOLIDATED_RESEARCH.md` §9
 - **Sources:** CLAUDE.md §4; G07, G08, G15; contradiction C-03; owner's QuantPilot parallel-development plan
 

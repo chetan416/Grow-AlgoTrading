@@ -1,6 +1,6 @@
 # ADR-0005: Repository Layout and Two-Track Ownership
 
-- **Status:** Proposed (M2, 2026-12-10)
+- **Status:** Accepted (M2, 2026-12-10; owner approval 2026-12-10)
 - **Sources:** Owner's QuantPilot parallel-development plan; `PARALLEL_DEVELOPMENT_PROTOCOL.md`
 
 ## Context
