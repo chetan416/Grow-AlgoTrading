@@ -1,0 +1,64 @@
+[project]
+name = "growalgo"
+version = "0.0.1"
+description = "Personal quantitative trading engine (research, paper and live modes) for Groww APIs"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+# Runtime dependencies are added only when a milestone needs them (see docs/milestones/).
+dependencies = [
+    "numpy>=2.1",
+    "pandas>=2.2",
+    "pyarrow>=17",
+    "duckdb>=1.1",
+    "httpx>=0.27",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.5",
+    "keyring>=25.5",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "hypothesis>=6.115",
+    "ruff>=0.7",
+    "mypy>=1.12",
+    "pandas-stubs>=2.2",
+]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/growalgo"]
+
+[tool.uv]
+# Refuse to build packages from source: every dependency must ship a native arm64 wheel.
+no-build = true
+no-build-package = []
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests", "tools"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "S", "BLE", "A", "C4", "DTZ", "T20", "SIM", "RUF", "PL"]
+ignore = ["PLR2004"]  # magic numbers: thresholds are named in config, tests use literals
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "PLR2004"]
+"tools/**" = ["T201", "S603"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+files = ["src", "tests", "tools"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+asyncio_mode = "strict"
+asyncio_default_fixture_loop_scope = "function"
