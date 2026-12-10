@@ -10,7 +10,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 
+from growalgo.security.secrets import SecretName
 from groww_credential_doctor import describe, shape_of
+from store_groww_credential import check
 
 NOW = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
 CLAIM_VALUE = "owner-identifier-should-not-print"
@@ -43,3 +45,12 @@ def test_jwt_expiry_without_claim_values() -> None:
     assert CLAIM_VALUE not in lines
     assert value not in lines
     assert value[:10] not in lines
+
+
+def test_store_tool_rejects_short_or_broken_values() -> None:
+    tok = SecretName.GROWW_ACCESS_TOKEN
+    assert check(tok, "") is not None
+    assert check(tok, "elevenchars") is not None
+    assert check(tok, "a.b c." + "x" * 200) is not None
+    assert check(tok, "a" * 150 + "." + "b" * 150 + "." + "c" * 50) is None
+    assert check(SecretName.GROWW_API_SECRET, "short") is not None
