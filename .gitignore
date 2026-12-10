@@ -43,3 +43,8 @@ htmlcov/
 
 # --- Local Claude Code settings ---
 .claude/settings.local.json
+
+# --- Frontend (D3) ---
+node_modules/
+frontend/dist/
+frontend/src/api/generated/

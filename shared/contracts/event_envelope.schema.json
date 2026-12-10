@@ -141,6 +141,12 @@
           "maxLength": 1000,
           "title": "Message",
           "type": "string"
+        },
+        "retryable": {
+          "default": false,
+          "description": "Safe to retry a read. Never means an order may be resubmitted (CLAUDE.md §8).",
+          "title": "Retryable",
+          "type": "boolean"
         }
       },
       "required": [

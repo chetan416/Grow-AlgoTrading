@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Literal
@@ -63,6 +64,49 @@ class ComplianceRecord(BaseModel):
 
 class LiveActivationError(RuntimeError):
     """Raised when LIVE mode is requested but not permitted. The process must not start."""
+
+
+@dataclass(frozen=True, slots=True)
+class ReadinessItem:
+    name: str
+    ok: bool | None  # None: not checked by this process
+    detail: str
+
+
+def live_readiness(settings: Settings) -> list[ReadinessItem]:
+    """Read-only LIVE checklist for display, independent of the current mode.
+
+    The confirmation phrase lives only in the trading engine's environment, so
+    it is reported as "not checked here". Only the trading engine decides.
+    """
+    items = [
+        ReadinessItem(
+            "mode_configured_live",
+            settings.mode is TradingMode.LIVE,
+            f"configured mode is {settings.mode.value}",
+        ),
+        ReadinessItem(
+            "confirmation_phrase",
+            None,
+            f"{LIVE_CONFIRMATION_ENV} is checked by the trading engine at start",
+        ),
+    ]
+    path = settings.compliance_record_path
+    if not path.is_file():
+        items.append(ReadinessItem("compliance_record", False, "compliance record not found"))
+        return items
+    try:
+        record = ComplianceRecord.model_validate(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError, ValidationError) as exc:
+        items.append(ReadinessItem("compliance_record", False, f"invalid: {type(exc).__name__}"))
+        return items
+    items.append(ReadinessItem("compliance_record", True, f"signed on {record.signed_on}"))
+    for name, value in record.model_dump().items():
+        if isinstance(value, bool):
+            items.append(
+                ReadinessItem(f"compliance.{name}", value, "signed" if value else "not satisfied")
+            )
+    return items
 
 
 def live_activation_problems(

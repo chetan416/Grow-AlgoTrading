@@ -1,0 +1,49 @@
+@import "tailwindcss";
+
+/* DESIGN_SYSTEM.md §1 tokens. Dark theme only. */
+@theme {
+  --color-canvas: #0b0f17;
+  --color-surface: #111827;
+  --color-elevated: #1a2234;
+  --color-line: #1f2937;
+  --color-line-strong: #374151;
+  --color-fg: #f3f4f6;
+  --color-fg-2: #9ca3af;
+  --color-fg-3: #6b7280;
+  --color-pos: #10b981;
+  --color-neg: #ef4444;
+  --color-warn: #f59e0b;
+  --color-info: #3b82f6;
+  --color-neutral: #64748b;
+  --color-ai: #8b5cf6;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "SF Pro Text", "Inter", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-canvas text-fg font-sans antialiased;
+  font-size: 13px;
+}
+
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-info);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

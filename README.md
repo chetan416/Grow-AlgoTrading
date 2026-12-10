@@ -5,6 +5,18 @@
 
 ---
 
+## Run the Control Center
+
+```bash
+make run      # builds the UI if needed, then serves http://127.0.0.1:8000
+make dev      # backend + hot-reloading UI on http://127.0.0.1:5173
+make check    # every gate: lint, types, tests, secret scan, UI build, smoke test
+```
+
+Needs `uv` and Node ≥ 20.19. RESEARCH mode by default. LIVE can never be switched on from the UI (ADR-0003, ADR-0009).
+
+---
+
 ## Repository Structure
 
 ### 1. Saved Research & Operational Prompts (`prompts/`)

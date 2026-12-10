@@ -1,0 +1,17 @@
+{
+  "$id": "growalgo/api/service_command_request.schema.json",
+  "additionalProperties": false,
+  "properties": {
+    "reason": {
+      "maxLength": 500,
+      "minLength": 3,
+      "title": "Reason",
+      "type": "string"
+    }
+  },
+  "required": [
+    "reason"
+  ],
+  "title": "ServiceCommandRequest",
+  "type": "object"
+}

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from growalgo.controlcenter.contract_export import build_api_contract_files
 from growalgo.observability.contracts import build_contract_files
 
 OUT_DIR = Path(__file__).resolve().parent.parent / "shared" / "contracts"
@@ -15,9 +16,12 @@ OUT_DIR = Path(__file__).resolve().parent.parent / "shared" / "contracts"
 
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    for name, content in build_contract_files().items():
-        (OUT_DIR / name).write_text(content, encoding="utf-8")
-        print(f"wrote {OUT_DIR / name}")
+    files = {**build_contract_files(), **build_api_contract_files()}
+    for name, content in files.items():
+        path = OUT_DIR / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        print(f"wrote {path}")
 
 
 if __name__ == "__main__":

@@ -189,6 +189,10 @@ class ErrorInfo(BaseModel):
     category: str = Field(max_length=64, description="e.g. NETWORK, BROKER, VALIDATION, INTERNAL")
     code: str | None = Field(default=None, max_length=64)
     message: str = Field(max_length=1000)
+    retryable: bool = Field(
+        default=False,
+        description="Safe to retry a read. Never means an order may be resubmitted (CLAUDE.md §8).",
+    )
 
 
 class RuleEvaluation(BaseModel):

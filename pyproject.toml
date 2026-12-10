@@ -14,6 +14,9 @@ dependencies = [
     "pydantic>=2.9",
     "pydantic-settings>=2.5",
     "keyring>=25.5",
+    "fastapi>=0.166.0",
+    "uvicorn>=0.56.0",
+    "websockets>=17.4",
 ]
 
 [dependency-groups]
@@ -25,6 +28,9 @@ dev = [
     "mypy>=1.12",
     "pandas-stubs>=2.2",
 ]
+
+[project.scripts]
+quantpilot = "growalgo.controlcenter.__main__:main"
 
 [build-system]
 requires = ["hatchling>=1.25"]

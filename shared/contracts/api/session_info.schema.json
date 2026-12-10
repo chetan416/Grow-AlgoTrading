@@ -1,0 +1,22 @@
+{
+  "$id": "growalgo/api/session_info.schema.json",
+  "additionalProperties": false,
+  "properties": {
+    "started_at": {
+      "format": "date-time",
+      "title": "Started At",
+      "type": "string"
+    },
+    "token": {
+      "description": "Per-run token required on every POST and on the WebSocket",
+      "title": "Token",
+      "type": "string"
+    }
+  },
+  "required": [
+    "token",
+    "started_at"
+  ],
+  "title": "SessionInfo",
+  "type": "object"
+}

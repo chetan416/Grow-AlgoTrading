@@ -80,7 +80,7 @@ Gemini's `DASHBOARD_API_CONTRACTS.md` and `deliverables/16_…` were reviewed. M
 
 ---
 
-## 4. Common HTTP conventions (L3, planned)
+## 4. Common HTTP conventions (L3, implemented in M3.5 — ADR-0009)
 
 - Base path `/api/v1`. Served by **P3 only** on `127.0.0.1` (no LAN binding in Release 1).
 - JSON, UTF-8, UTC timestamps, IDs as ULID strings, money as **decimal strings in INR** (`"1234.50"`) — never floats.
@@ -89,12 +89,16 @@ Gemini's `DASHBOARD_API_CONTRACTS.md` and `deliverables/16_…` were reviewed. M
 - Pagination: cursor = last `event_id` (ULIDs sort by time).
 - Staleness: any response that depends on market data carries `data_as_of` and `stale: bool`.
 - P3 opens `market.db` / `trading.db` with SQLite `mode=ro`; it writes **only** `control.db`.
+- **Local security (ADR-0009):** `Host` must be `127.0.0.1` or `localhost` (blocks DNS rebinding); strict CSP; no CORS. `GET /session` returns a per-run random token; every POST must send it in `X-QuantPilot-Token`, and the WebSocket in `?token=`. Writes with a foreign `Origin` are refused (`403 ORIGIN_NOT_ALLOWED`); without the token, `403 SESSION_TOKEN_REQUIRED`. The token is never stored by the UI and access logs are off.
+- **Demo dataset:** `GET /events` and `GET /traces/{id}` accept `dataset=demo`, which returns a built-in, never-stored example flow for the fictional `DEMO_STOCK`: `meta.is_mock = true`, every summary starts `[DEMO]`, payload carries `"demo": true`. Live and demo data are never mixed in one response; the stream is live-only.
+- **Response schemas** are exported from the pydantic models in `src/growalgo/controlcenter/schemas.py` to `shared/contracts/api/*.schema.json` (`tools/export_contracts.py`). The frontend generates its TypeScript types and precompiled ajv validators from them on every build (`frontend/scripts/gen-contracts.mjs`) and rejects any response that does not match (`CONTRACT_MISMATCH`). `tests/test_controlcenter.py` fails if the committed schemas drift from the models.
+- Events P3 itself writes use `source = "control-center"` (P3 is a process, not a registry service).
 
 ---
 
 ## 5. REST read endpoints (v0 plan)
 
-Adopted from Gemini's list with the decisions in §3. Response schemas are published as JSON Schema in M11; until then the frontend uses fixtures validated against the L1 schemas.
+Adopted from Gemini's list with the decisions in §3. **Implemented in M3.5** (schemas in `shared/contracts/api/`): `GET /session`, `/system/status`, `/services`, `/events`, `/traces/{trace_id}`, `/health/metrics`, `/settings`. Until P1/P2 exist (M4/M10) they report P3's own measurements and say `UNKNOWN` / `NOT_RUNNING` / `configured: null` for anything only the engine can know — never invented values. The rest arrive with the milestones listed.
 
 | Endpoint | Purpose | Backend milestone that makes it real |
 |---|---|---|
@@ -116,7 +120,7 @@ Adopted from Gemini's list with the decisions in §3. Response schemas are publi
 
 ## 6. Operator commands (POST)
 
-P3 validates the request, writes an `OPERATOR_COMMAND` audit event and a command row to `control.db`, and returns `202 Accepted` with the command's `event_id`. **P2 decides** whether to apply it and emits its own `OPERATOR_COMMAND` event (same `trace_id`, `parent_event_id` = P3's event) with `outcome` `OK` (applied) or `REJECTED` (refused, with `rule_evaluations` explaining why). The UI must show the P2 outcome, not assume success.
+P3 validates the request, writes an `OPERATOR_COMMAND` audit event and a command row to `control.db` in one transaction (both tables append-only, enforced by triggers), and returns `202 Accepted` with `{ command_id (= the event_id), command, target, status: "RECORDED", detail, trace_id, stream_seq }`. Until P2 exists the detail says the command is awaiting P2; the lockout state stays `UNKNOWN`. **P2 decides** whether to apply it and emits its own `OPERATOR_COMMAND` event (same `trace_id`, `parent_event_id` = P3's event) with `outcome` `OK` (applied) or `REJECTED` (refused, with `rule_evaluations` explaining why). The UI must show the P2 outcome, not assume success.
 
 | Endpoint | Body | Effect in P2 |
 |---|---|---|
@@ -134,25 +138,26 @@ P3 validates the request, writes an `OPERATOR_COMMAND` audit event and a command
 
 ## 7. WebSocket `WS /ws/stream`
 
-- Connect: `/ws/stream?after_event_id=<ULID>` to resume after the last event the client saw.
-- Each message: `{ "stream_seq": <int>, "event": <EventEnvelope> }`.
+- Connect: `/ws/stream?token=<session token>&after_event_id=<ULID>` to resume after the last event the client saw. Bad token, foreign Origin or unknown cursor → close code `1008`.
+- Event message: `{ "type": "event", "stream_seq": <int>, "is_mock": false, "event": <EventEnvelope> }`. Ping: `{ "type": "ping", "at": <UTC>, "latest_stream_seq": <int> }`.
   - `stream_seq` is assigned by P3, strictly increasing per P3 run, persisted in `control.db` so it survives P3 restarts.
   - Gap in `stream_seq` → the client calls `GET /events?after_event_id=…` to backfill.
   - Deduplicate by `event_id` (replays after reconnect are expected).
-- P3 sends a `ping` every 5 s. If silent > 12 s, the client falls back to polling `GET /events` every 5 s with exponential reconnect (1–30 s) — Gemini's plan, adopted.
+- P3 sends a `ping` every 5 s. **As built (M3.5):** the UI backfills from `GET /events` first, then streams; on disconnect it reconnects from its last `event_id` with backoff 1, 2, 4 … 15 s and drops duplicates by `event_id`. The silence-timeout polling fallback is not built yet (planned for D11 with M11).
 - The stream is **read-only**. Commands always go through §6 POST endpoints.
 
 ---
 
 ## 8. Change process
 
-1. Frontend needs something new → Gemini records the request in `docs/ui-ux/DASHBOARD_API_CONTRACTS.md` ("Requested changes").
-2. Owner approves → Claude changes the Python model, regenerates `shared/contracts/`, updates this file, bumps `schema_version` if breaking.
+1. Backend and frontend are one track (ADR-0008). A change starts in the Python model.
+2. Claude regenerates `shared/contracts/` (`uv run python tools/export_contracts.py`), updates this file, and bumps `schema_version` if breaking. The owner approves breaking changes.
 3. Additive changes (new optional field, new event type) are non-breaking. Removing/renaming a field or tightening a type is breaking.
-4. Gemini regenerates TypeScript types from `shared/contracts/*.schema.json`; `ajv` fixture tests catch drift.
+4. The frontend regenerates its types and validators on every build, so `make check` fails if the UI no longer fits the contract.
 
 ## 9. Open items
 
-- Exact response schemas for §5 (M11, exported from FastAPI/pydantic).
-- `control.db` command table schema (M5).
-- Whether P3 needs any auth on localhost (proposed: per-run random token written to a 0600 file and read by the bundled UI) — decide in M11.
+- Response schemas for the remaining §5 endpoints (with their milestones).
+- ~~`control.db` command table schema~~ — done in M3.5 (`src/growalgo/storage/control_db.py`).
+- ~~Auth on localhost~~ — decided in ADR-0009: per-run token served by `GET /session` (same-origin only), not a file.
+- `ErrorInfo.retryable` (added in M3.5, default `false`) means a *read* may be retried. It never means an order may be resubmitted (CLAUDE.md §8).
