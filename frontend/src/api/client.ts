@@ -8,6 +8,7 @@ import type {
   ErrorResponse,
   EventsResponse,
   HealthResponse,
+  MarketDataStatusResponse,
   ServicesResponse,
   SessionInfo,
   SettingsResponse,
@@ -19,6 +20,7 @@ import {
   validateErrorResponse,
   validateEventsResponse,
   validateHealthResponse,
+  validateMarketDataStatusResponse,
   validateServicesResponse,
   validateSessionInfo,
   validateSettingsResponse,
@@ -138,6 +140,8 @@ export const api = {
   health: () => get<HealthResponse>("/health/metrics", validateHealthResponse, "health"),
   systemStatus: () => get<SystemStatusResponse>("/system/status", validateSystemStatusResponse, "system status"),
   settings: () => get<SettingsResponse>("/settings", validateSettingsResponse, "settings"),
+  marketData: () =>
+    get<MarketDataStatusResponse>("/marketdata/status", validateMarketDataStatusResponse, "market data status"),
   services: () => get<ServicesResponse>("/services", validateServicesResponse, "services"),
   events: (q: EventQuery) => get<EventsResponse>(`/events?${eventQueryString(q)}`, validateEventsResponse, "events"),
   trace: (traceId: string, dataset: Dataset) =>

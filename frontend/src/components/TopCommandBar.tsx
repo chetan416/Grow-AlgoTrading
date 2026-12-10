@@ -1,4 +1,5 @@
-import { useSystemStatus, useHealth } from "../api/hooks";
+import { Link } from "react-router-dom";
+import { useHealth, useMarketData, useSystemStatus } from "../api/hooks";
 import { istTime } from "../lib/format";
 import { useNow } from "../lib/useNow";
 import { EmergencyStopModal } from "./EmergencyStopModal";
@@ -11,6 +12,7 @@ const PHASE_LABEL: Record<string, string> = {
   POST_CLOSE: "Post-close",
   CLOSED: "Closed",
   WEEKEND: "Weekend",
+  HOLIDAY: "NSE holiday",
 };
 
 export function TopCommandBar() {
@@ -19,6 +21,7 @@ export function TopCommandBar() {
   const health = useHealth();
   const s = status.data?.data;
   const h = health.data?.data;
+  const md = useMarketData().data?.data;
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line bg-surface px-3">
@@ -43,6 +46,13 @@ export function TopCommandBar() {
             {c.component.slice(0, 2)} {c.state.replace("_", " ")}
           </Pill>
         ))}
+        {md ? (
+          <Link to="/data" title={`Expected ${md.expected_trade_date}`}>
+            <Pill tone={md.latest_trade_date === null ? "neutral" : md.stale ? "warn" : "pos"}>
+              {md.latest_trade_date === null ? "No data yet" : `Data ${md.latest_trade_date}${md.stale ? " · STALE" : ""}`}
+            </Pill>
+          </Link>
+        ) : null}
         {h ? (
           <span className="flex items-center gap-1 text-xs text-fg-2">
             RAM <PressureBadge p={h.memory.pressure} />

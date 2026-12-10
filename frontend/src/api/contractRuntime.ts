@@ -62,3 +62,9 @@ export const dateTimeFormat = {
     return parts.length === 2 && validDate(parts[0] ?? "") && validTime(parts[1] ?? "");
   },
 };
+
+export const dateFormat = {
+  validate(s: string): boolean {
+    return validDate(s);
+  },
+};

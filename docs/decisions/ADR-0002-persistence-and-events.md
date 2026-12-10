@@ -19,3 +19,8 @@
 - No message broker is needed (no Redis/Kafka).
 - Structured decision evidence (inputs, rule results, outputs) is stored; **no LLM chain-of-thought is stored or displayed**.
 - PostgreSQL is reconsidered only if multi-writer needs appear (not expected).
+
+## Amendment (M4, 2026-12-11)
+
+P3 shows other processes' events by **copying** them from their databases (opened read-only) into `control.db`, rather than merging at read time. Each copied batch advances a per-source cursor in the same transaction, and duplicates are skipped by `event_id`. This gives the WebSocket one ordered stream (`stream_seq`) and keeps the single-writer rule: P3 never writes `market.db` or `trading.db`. Liveness heartbeats are a mutable `heartbeats` table in each process's database, not events.
+

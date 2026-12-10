@@ -7,6 +7,7 @@ import { resetSession } from "../api/client";
 import { EmergencyStopModal } from "../components/EmergencyStopModal";
 import { makeQueryClient } from "../lib/queryClient";
 import { AgentsPage } from "../pages/AgentsPage";
+import { MarketDataPage } from "../pages/MarketDataPage";
 import { PlaceholderPage } from "../pages/PlaceholderPage";
 import { fixtures } from "./fixtures";
 import { mockFetch } from "./fetchMock";
@@ -74,5 +75,44 @@ describe("PlaceholderPage", () => {
     const { container } = wrap(<PlaceholderPage code="G" title="Portfolio" milestone="M10" />);
     const text = (container.textContent ?? "").replace("M10", "");
     expect(text).not.toMatch(/₹|\d/);
+  });
+});
+
+describe("MarketDataPage", () => {
+  const status = (over: Record<string, unknown>) => ({
+    data: {
+      available: true,
+      source: "NSE CM bhavcopy, downloaded manually by the owner (NSE terms forbid automation)",
+      inbox_path: "data/inbox",
+      latest_trade_date: null,
+      expected_trade_date: "2026-12-09",
+      stale: true,
+      calendar_verified: false,
+      calendar_note: "Holiday list incomplete",
+      accepted_days: 0,
+      bar_count: 0,
+      missing_days: [],
+      recent_files: [],
+      ...over,
+    },
+    meta: { generated_at: "2026-12-10T08:00:00Z", mode: "RESEARCH", is_mock: false, data_as_of: null, stale: true, next_cursor: null },
+  });
+
+  it("says plainly when there is no data yet", async () => {
+    mockFetch({ "GET /api/v1/marketdata/status": { body: status({}) } });
+    wrap(<MarketDataPage />);
+    expect(await screen.findByText("No data yet")).toBeTruthy();
+    expect(screen.getByText("data/inbox")).toBeTruthy();
+  });
+
+  it("marks stale data and lists missing days", async () => {
+    mockFetch({
+      "GET /api/v1/marketdata/status": {
+        body: status({ latest_trade_date: "2026-12-07", accepted_days: 1, bar_count: 2000, missing_days: ["2026-12-08"] }),
+      },
+    });
+    wrap(<MarketDataPage />);
+    expect(await screen.findByText("STALE")).toBeTruthy();
+    expect(screen.getByText("2026-12-08")).toBeTruthy();
   });
 });

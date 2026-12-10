@@ -7,6 +7,7 @@ import { makeQueryClient } from "./lib/queryClient";
 import { TopCommandBar } from "./components/TopCommandBar";
 import { AgentsPage } from "./pages/AgentsPage";
 import { HealthPage } from "./pages/HealthPage";
+import { MarketDataPage } from "./pages/MarketDataPage";
 import { PlaceholderPage } from "./pages/PlaceholderPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TraceDetailPage } from "./pages/TraceDetailPage";
@@ -24,6 +25,7 @@ export function Shell() {
             <Route path="/traces" element={<TracesPage />} />
             <Route path="/traces/:traceId" element={<TraceDetailPage />} />
             <Route path="/health" element={<HealthPage />} />
+            <Route path="/data" element={<MarketDataPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             {PAGES.filter((p) => p.available).map((p) => (
               <Route key={p.key} path={p.path} element={<PlaceholderPage code={p.key} title={p.label} milestone={p.available ?? ""} />} />

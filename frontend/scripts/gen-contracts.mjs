@@ -55,6 +55,7 @@ writeFileSync(
 const HELPERS = {
   'require("ajv/dist/runtime/ucs2length").default': "ucs2length",
   'require("ajv-formats/dist/formats").fullFormats["date-time"]': "dateTimeFormat",
+  'require("ajv-formats/dist/formats").fullFormats.date': "dateFormat",
 };
 let code = standaloneCode(ajv, exportsMap);
 const used = [];

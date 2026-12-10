@@ -1,6 +1,7 @@
 # QuantPilot / growalgo — one entry point for the owner and for CI.
-#   make run     build the UI if needed, then start the Control Center on http://127.0.0.1:8000
-#   make dev     backend on :8000 (--dev) + Vite hot reload on http://127.0.0.1:5173
+#   make run     build the UI if needed, then start P1 (market data) and P3 (Control Center,
+#                http://127.0.0.1:8000). Ctrl+C stops both.
+#   make dev     same, with P3 in --dev mode + Vite hot reload on http://127.0.0.1:5173
 #   make check   every gate CI runs: lint, types, tests, secret scan, UI build, smoke test
 .PHONY: run dev ui ui-deps check check-py check-ui secrets smoke contracts
 
@@ -17,11 +18,12 @@ frontend/dist/index.html: frontend/node_modules/.package-lock.json $(UI_SRC)
 ui: frontend/dist/index.html
 
 run: ui
-	uv run quantpilot
+	uv run quantpilot-p1 & P1=$$!; trap "kill $$P1 2>/dev/null" EXIT INT TERM; uv run quantpilot
 
 dev: ui-deps
 	@echo "Backend on :8000 (dev origin allowed), UI with hot reload on http://127.0.0.1:5173"
-	uv run quantpilot --dev & PID=$$!; trap "kill $$PID" EXIT INT TERM; cd frontend && npm run dev
+	uv run quantpilot-p1 & P1=$$!; uv run quantpilot --dev & P3=$$!; \
+	trap "kill $$P1 $$P3 2>/dev/null" EXIT INT TERM; cd frontend && npm run dev
 
 contracts:
 	uv run python tools/export_contracts.py

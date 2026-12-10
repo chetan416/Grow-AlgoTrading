@@ -69,6 +69,15 @@ def main() -> int:
             stderr=subprocess.PIPE,
         )
         failures: list[str] = []
+        p1 = subprocess.run(
+            [sys.executable, "-m", "growalgo.marketdata", "--once", "--data-dir", tmp],
+            cwd=ROOT,
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+        if p1.returncode != 0:
+            failures.append(f"P1 --once exited {p1.returncode}")
         try:
             for _ in range(50):
                 try:
@@ -95,6 +104,9 @@ def main() -> int:
             )
             if code != 403:
                 failures.append(f"write without session token returned {code}, expected 403")
+            _, _, body = _get(f"{base}/api/v1/marketdata/status")
+            if json.loads(body)["data"]["available"] is not True:
+                failures.append("P3 does not see P1's market.db")
         finally:
             proc.terminate()
             proc.wait(timeout=10)
@@ -108,7 +120,7 @@ def _report(failures: list[str], proc: subprocess.Popen[bytes]) -> int:
         proc.terminate()
         print(proc.stderr.read().decode(errors="replace")[-2000:], file=sys.stderr)
     if not failures:
-        print("smoke: P3 serves the UI, API answers, unauthenticated write refused")
+        print("smoke: P1 starts; P3 serves the UI, sees market.db, refuses unauthenticated write")
     return 1 if failures else 0
 
 

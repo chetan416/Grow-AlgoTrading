@@ -98,7 +98,7 @@ Gemini's `DASHBOARD_API_CONTRACTS.md` and `deliverables/16_…` were reviewed. M
 
 ## 5. REST read endpoints (v0 plan)
 
-Adopted from Gemini's list with the decisions in §3. **Implemented in M3.5** (schemas in `shared/contracts/api/`): `GET /session`, `/system/status`, `/services`, `/events`, `/traces/{trace_id}`, `/health/metrics`, `/settings`. Until P1/P2 exist (M4/M10) they report P3's own measurements and say `UNKNOWN` / `NOT_RUNNING` / `configured: null` for anything only the engine can know — never invented values. The rest arrive with the milestones listed.
+Adopted from Gemini's list with the decisions in §3. **Implemented in M3.5** (schemas in `shared/contracts/api/`): `GET /session`, `/system/status`, `/services`, `/events`, `/traces/{trace_id}`, `/health/metrics`, `/settings`. **Added in M4:** `GET /marketdata/status` (freshness, inbox path, missing days, ingested files; schema `market_data_status_response`). `/services`, `/system/status` and `/health/metrics` now report P1 from its heartbeats; a heartbeat older than 30 s is `DISCONNECTED`, never `RUNNING`. Session phase gains `HOLIDAY`. Until P2 exists (M10) they report P3's own measurements and say `UNKNOWN` / `NOT_RUNNING` / `configured: null` for anything only the engine can know — never invented values. The rest arrive with the milestones listed.
 
 | Endpoint | Purpose | Backend milestone that makes it real |
 |---|---|---|
