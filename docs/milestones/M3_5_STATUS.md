@@ -1,6 +1,6 @@
 # M3.5 — Control Center vertical slice (D3–D4)
 
-> **Status:** Built — awaiting owner browser walkthrough and approval · **Branch:** `feature/trading-engine` · **Decisions:** ADR-0008 (Accepted), ADR-0009 (Proposed)
+> **Status:** Done — approved by owner 2026-12-11 · **Branch:** `feature/trading-engine` · **Decisions:** ADR-0008 (Accepted), ADR-0009 (Accepted)
 
 ## 1. Objective
 

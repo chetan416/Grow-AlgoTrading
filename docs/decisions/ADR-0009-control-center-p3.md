@@ -1,6 +1,6 @@
 # ADR-0009: Control Center (P3) service and local security
 
-- **Status:** Proposed (2026-12-10). Becomes Accepted when the owner approves M3.5.
+- **Status:** Accepted (2026-12-11, owner approved with M3.5)
 - **Related:** ADR-0001 (three processes), ADR-0002 (persistence and events), ADR-0003 (modes; no LIVE from the UI), ADR-0008 (unified ownership), `docs/api-contracts/API_CONTRACTS.md` §4–§7
 
 ## Context
