@@ -1,11 +1,15 @@
 """Store one Groww credential in the macOS Keychain, safely. Run by the owner only.
 
-    uv run python tools/store_groww_credential.py GROWW_ACCESS_TOKEN
+    uv run python tools/store_groww_credential.py GROWW_ACCESS_TOKEN            # from clipboard
+    uv run python tools/store_groww_credential.py GROWW_ACCESS_TOKEN --prompt   # hidden prompt
     uv run python tools/store_groww_credential.py GROWW_ACCESS_TOKEN --delete
 
-Paste the value at the hidden prompt. Surrounding spaces and line breaks are
-removed. The value must look like a Groww credential: access tokens and API
-keys are JWTs, which are long (hundreds of characters) and contain two dots.
+By default the value is read from the clipboard (copy it on Groww's page
+first), then the clipboard is cleared. This avoids macOS's 1024-character limit
+on terminal input lines, which silently truncates pasted Groww tokens.
+Surrounding spaces and line breaks are removed. The value must look like a
+Groww credential: access tokens and API keys are JWTs, which are long
+(hundreds of characters) and contain two dots.
 If it does not, nothing is stored. Only the shape is printed, never the value.
 """
 
@@ -13,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import subprocess
 import sys
 
 import keyring
@@ -47,6 +52,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("name", choices=names)
     parser.add_argument("--delete", action="store_true", help="remove the entry instead")
+    parser.add_argument("--prompt", action="store_true", help="type/paste at a hidden prompt")
     args = parser.parse_args()
     name = SecretName(args.name)
 
@@ -58,14 +64,30 @@ def main() -> int:
             print(f"{name.value} was not stored")
         return 0
 
-    value = getpass.getpass(f"Paste {name.value} (hidden), then press Enter: ").strip()
+    if args.prompt:
+        value = getpass.getpass(f"Paste {name.value} (hidden), then press Enter: ").strip()
+    else:
+        value = read_clipboard().strip()
     problem = check(name, value)
     if problem:
         print(f"NOT stored: {problem}")
         return 1
     keyring.set_password(KEYCHAIN_SERVICE, name.value, value)
-    print(f"stored {name.value}: {len(value)} characters")
+    if not args.prompt:
+        clear_clipboard()
+    print(
+        f"stored {name.value}: {len(value)} characters"
+        + ("" if args.prompt else "; clipboard cleared")
+    )
     return 0
+
+
+def read_clipboard() -> str:
+    return subprocess.run(["/usr/bin/pbpaste"], capture_output=True, check=True, text=True).stdout
+
+
+def clear_clipboard() -> None:
+    subprocess.run(["/usr/bin/pbcopy"], input="", check=True, text=True)
 
 
 if __name__ == "__main__":
