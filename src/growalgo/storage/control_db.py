@@ -35,41 +35,16 @@ from growalgo.observability.events import (
     Outcome,
     make_event,
 )
+from growalgo.storage.eventlog import EVENTS_DDL, insert_event, next_sequence, open_writer
 
 SCHEMA_VERSION = 1
 
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS meta (
-    key   TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS events (
-    event_id    TEXT PRIMARY KEY,
-    occurred_at TEXT NOT NULL,
-    source      TEXT NOT NULL,
-    sequence    INTEGER NOT NULL,
-    category    TEXT NOT NULL,
-    type        TEXT NOT NULL,
-    mode        TEXT NOT NULL,
-    outcome     TEXT NOT NULL,
-    trace_id    TEXT,
-    task_id     TEXT,
-    envelope    TEXT NOT NULL,
-    UNIQUE (source, sequence)
-);
-CREATE INDEX IF NOT EXISTS events_trace ON events (trace_id);
-CREATE INDEX IF NOT EXISTS events_time ON events (occurred_at);
-CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
-    BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
-CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
-    BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
+_SCHEMA = (
+    EVENTS_DDL
+    + """
 CREATE TABLE IF NOT EXISTS stream_log (
     stream_seq INTEGER PRIMARY KEY AUTOINCREMENT,
     event_id   TEXT NOT NULL UNIQUE REFERENCES events (event_id)
-);
-CREATE TABLE IF NOT EXISTS source_sequence (
-    source   TEXT PRIMARY KEY,
-    next_seq INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS commands (
     command_id TEXT PRIMARY KEY REFERENCES events (event_id),
@@ -83,6 +58,7 @@ CREATE TRIGGER IF NOT EXISTS commands_no_update BEFORE UPDATE ON commands
 CREATE TRIGGER IF NOT EXISTS commands_no_delete BEFORE DELETE ON commands
     BEGIN SELECT RAISE(ABORT, 'commands are append-only'); END;
 """
+)
 
 MAX_PAGE = 500
 
@@ -113,18 +89,9 @@ class StoredCommand:
 
 class ControlDB:
     def __init__(self, path: Path) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        new = not path.exists()
-        self._conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
-        self._conn.row_factory = sqlite3.Row
+        self._conn = open_writer(path, _SCHEMA)
         self._lock = threading.Lock()
-        if new:
-            path.chmod(0o600)
         with self._lock:
-            self._conn.execute("PRAGMA journal_mode=WAL")
-            self._conn.execute("PRAGMA synchronous=NORMAL")
-            self._conn.execute("PRAGMA foreign_keys=ON")
-            self._conn.executescript(_SCHEMA)
             self._conn.execute(
                 "INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?)",
                 (str(SCHEMA_VERSION),),
@@ -147,38 +114,37 @@ class ControlDB:
 
     @staticmethod
     def _next_sequence(conn: sqlite3.Connection, source: str) -> int:
-        row = conn.execute(
-            "SELECT next_seq FROM source_sequence WHERE source = ?", (source,)
-        ).fetchone()
-        seq = 0 if row is None else int(row["next_seq"])
-        conn.execute(
-            "INSERT INTO source_sequence (source, next_seq) VALUES (?, ?) "
-            "ON CONFLICT (source) DO UPDATE SET next_seq = excluded.next_seq",
-            (source, seq + 1),
-        )
-        return seq
+        return next_sequence(conn, source)
 
     @staticmethod
     def _insert(conn: sqlite3.Connection, event: EventEnvelope) -> int:
-        conn.execute(
-            "INSERT INTO events (event_id, occurred_at, source, sequence, category, type, mode,"
-            " outcome, trace_id, task_id, envelope) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            (
-                event.event_id,
-                event.occurred_at.isoformat(),
-                event.source,
-                event.sequence,
-                event.category.value,
-                event.type.value,
-                event.mode.value,
-                event.outcome.value,
-                event.trace_id,
-                event.task_id,
-                event.model_dump_json(),
-            ),
-        )
+        insert_event(conn, event)
         cur = conn.execute("INSERT INTO stream_log (event_id) VALUES (?)", (event.event_id,))
         return int(cur.lastrowid or 0)
+
+    def import_events(self, events: list[EventEnvelope], *, cursor_key: str, cursor: int) -> int:
+        """Copy events written by another process (read from its own database) into the
+        stream, and advance that source's import cursor in the same transaction.
+
+        Duplicates (same ``event_id``) are skipped, so a crash between reading and
+        committing simply re-imports the same rows. Returns the number added.
+        """
+        added = 0
+        with self._write() as conn:
+            for event in events:
+                if insert_event(conn, event, ignore_duplicate=True):
+                    conn.execute("INSERT INTO stream_log (event_id) VALUES (?)", (event.event_id,))
+                    added += 1
+            conn.execute(
+                "INSERT INTO meta (key, value) VALUES (?, ?) "
+                "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                (cursor_key, str(cursor)),
+            )
+        return added
+
+    def meta_int(self, key: str, default: int = 0) -> int:
+        rows = self._rows("SELECT value FROM meta WHERE key = ?", (key,))
+        return int(rows[0]["value"]) if rows else default
 
     def record(  # noqa: PLR0913 - mirrors make_event's keyword-only contract
         self,

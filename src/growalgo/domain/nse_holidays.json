@@ -1,0 +1,13 @@
+{
+  "_comment": "NSE capital-market (equity) trading holidays on weekdays. Add a date only after checking it against NSE's circular (nseindia.com > Resources > Exchange holidays). Set verified=true for a year once its list is complete.",
+  "years": {
+    "2026": {
+      "verified": false,
+      "source": "Partial: only dates confirmed in M4 research (2026-12-11). Complete from NSE circular NSE/FAOP/71777 (12 Dec 2025) and its amendments.",
+      "holidays": {
+        "2026-01-26": "Republic Day",
+        "2026-12-25": "Christmas"
+      }
+    }
+  }
+}
