@@ -1,6 +1,6 @@
 # M3 — Groww API Integration and Broker Abstraction
 
-> **Status:** Complete — awaiting owner approval (ADR-0007 Proposed) · **Branch:** `feature/trading-engine` · **Approved:** owner, 2026-12-10 (with ADR-0001…0005 and M2)
+> **Status:** Done — approved by owner 2026-12-10 (ADR-0007 Accepted) · **Branch:** `feature/trading-engine` · **Approved:** owner, 2026-12-10 (with ADR-0001…0005 and M2)
 
 ## 1. Objective
 

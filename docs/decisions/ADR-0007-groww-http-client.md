@@ -1,6 +1,6 @@
 # ADR-0007: Groww Integration via Our Own HTTP Client, Not the `growwapi` SDK
 
-- **Status:** Proposed (M3, 2026-12-10)
+- **Status:** Accepted (M3, 2026-12-10; owner approval 2026-12-10)
 - **Sources:** CONSOLIDATED_RESEARCH §8 (SDK-vs-HTTP deferred to M3), A1–A14, C-07, C-14; `growwapi` 1.5.0 source (read, not installed); Groww curl docs (2026-12-10)
 
 ## Context

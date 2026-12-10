@@ -1,7 +1,7 @@
-# Groww Personal Algorithmic Trading Engine — Quantitative Research & System Architecture
+# Groww Personal Algorithmic Trading Engine & QuantPilot Control Center
 
-> **Research Date:** December 10, 2026  
-> **Scope:** Institutional-grade feasibility research, regulatory analysis (SEBI/NSE/BSE as of Dec 2026), microstructure/HFT assessment, quantitative strategy & validation specification, Python/Mac system architecture, risk management, and economic modeling for a personal trading system powered by Groww Trading APIs.
+> **Research & Specification Date:** December 10, 2026  
+> **Target Environment:** MacBook Air M4 (16 GB Unified RAM, Apple Silicon ARM64, macOS) + Python 3.12 + Groww Trading APIs + QuantPilot Control Center (FastAPI + React/TypeScript).
 
 ---
 
@@ -10,29 +10,39 @@
 ### 1. Saved Research & Operational Prompts (`prompts/`)
 - [`prompts/master_research_prompt.md`](./prompts/master_research_prompt.md) — Verbatim master quantitative, systems, and regulatory research specification.
 - [`prompts/macbook_air_m4_infrastructure_prompt.md`](./prompts/macbook_air_m4_infrastructure_prompt.md) — Verbatim hardware-specific research prompt for Apple MacBook Air M4 (16 GB ARM64).
-- [`prompts/module_prompts.md`](./prompts/module_prompts.md) — Reusable modular prompts for API drift audits, regulatory monitoring, falsifiable strategy hypothesis formulation, anti-overfitting backtest audits, and air-gapped read-only AI post-trade diagnostics.
+- [`prompts/quantpilot_control_center_prompt.md`](./prompts/quantpilot_control_center_prompt.md) — Verbatim UI/UX, agent observability, and QuantPilot Control Center master requirement.
+- [`prompts/module_prompts.md`](./prompts/module_prompts.md) — Reusable modular prompts for API drift audits, regulatory watch, hypothesis formulation, backtest audits, and air-gapped post-trade diagnostics.
 
-### 2. Required Final Deliverables (`deliverables/`)
-1. [`deliverables/01_executive_feasibility_report.md`](./deliverables/01_executive_feasibility_report.md) — **Executive Feasibility Report** (Synthesized Verdict, Viability Tiers & Immediate Action Plan)
-2. [`deliverables/02_groww_api_capability_matrix.md`](./deliverables/02_groww_api_capability_matrix.md) — **Groww API Capability Matrix** (Module 1: Endpoints, `growwapi` v1.5.0, NATS WebSockets, Rate Limits, 4-State Capability Matrix)
-3. [`deliverables/03_indian_regulatory_compliance_report.md`](./deliverables/03_indian_regulatory_compliance_report.md) — **Indian Regulatory Compliance Report** (Module 2: SEBI `CIR/2025/0000013` through Nov 2026 `NSE/INSP/77559` & `BSE 20261123-13`, Personal vs. Vendor Matrix)
-4. [`deliverables/04_hft_feasibility_assessment.md`](./deliverables/04_hft_feasibility_assessment.md) — **HFT Feasibility Assessment** (Module 3: NSE Colocation vs. Pro vs. Retail API Latency Budget & Keep/Discard Tech Triage)
-5. [`deliverables/05_strategy_research_comparison.md`](./deliverables/05_strategy_research_comparison.md) — **Strategy Research Comparison** (Module 4: Screening & Priority Tiering Across All 10 Strategy Families)
-6. [`deliverables/06_mathematical_strategy_specifications.md`](./deliverables/06_mathematical_strategy_specifications.md) — **Mathematical Strategy Specifications** (Module 4: Complete 15-Dimension Specs for All 10 Strategies)
-7. [`deliverables/07_recommended_python_technology_stack.md`](./deliverables/07_recommended_python_technology_stack.md) — **Recommended Python Technology Stack** (Module 8: Mac Hardware, `asyncio`/`uvloop`, `spawn` vs `fork`, DuckDB/SQLite WAL/Redis, UPS, Local vs Mumbai VPS)
-8. [`deliverables/08_complete_system_architecture.md`](./deliverables/08_complete_system_architecture.md) — **Complete System Architecture** (Module 6: All 13 Modular Engines, Sequence/Flow Diagrams & Air-Gapped AI Guardrails)
-9. [`deliverables/09_risk_management_specification.md`](./deliverables/09_risk_management_specification.md) — **Risk Management Specification** (Module 7: 15 Institutional Retail Safeguards & Outage/Halt/Shock Incident Playbooks)
-10. [`deliverables/10_backtesting_and_validation_specification.md`](./deliverables/10_backtesting_and_validation_specification.md) — **Backtesting & Validation Specification** (Module 5: WFA, Purged CPCV, DSR, PBO, Bias Mitigation, 12 Metrics & Win-Rate Fallacy Proof)
-11. [`deliverables/11_development_roadmap.md`](./deliverables/11_development_roadmap.md) — **Development Roadmap** (Gated Phase 0 -> Phase 5 Rollout Plan)
-12. [`deliverables/12_infrastructure_and_operational_cost_estimate.md`](./deliverables/12_infrastructure_and_operational_cost_estimate.md) — **Infrastructure & Operational Cost Estimate** (Module 9: 2026 Budget STT, Groww Brokerage, True-to-Label Fees, Taxes & Break-Even Economics)
-13. [`deliverables/13_key_technical_and_financial_risks.md`](./deliverables/13_key_technical_and_financial_risks.md) — **Key Technical & Financial Risks** (12-Item Ranked Risk Register)
-14. [`deliverables/14_unanswered_questions_for_groww.md`](./deliverables/14_unanswered_questions_for_groww.md) — **Unanswered Questions Requiring Groww Confirmation** (16 Pre-Deployment Compliance & Technical Questions)
-15. [`deliverables/15_macbook_air_m4_infrastructure_optimization.md`](./deliverables/15_macbook_air_m4_infrastructure_optimization.md) — **Apple MacBook Air M4 (16 GB ARM64) Infrastructure Optimization** (Native ARM64, Apple Accelerate, 16 GB RAM Budget, Thermal/Power/Sleep, `launchd`, Keychain & WAL Backups)
+### 2. Primary Research Deliverables (`research/gemini/` & `deliverables/`)
+1. [`research/gemini/01_executive_feasibility_report.md`](./research/gemini/01_executive_feasibility_report.md) — **Executive Feasibility Report**
+2. [`research/gemini/02_groww_api_capability_matrix.md`](./research/gemini/02_groww_api_capability_matrix.md) — **Groww API Capability Matrix** (Module 1)
+3. [`research/gemini/03_indian_regulatory_compliance_report.md`](./research/gemini/03_indian_regulatory_compliance_report.md) — **Indian Regulatory Compliance Report** (Module 2 — SEBI/NSE/BSE through Dec 2026)
+4. [`research/gemini/04_hft_feasibility_assessment.md`](./research/gemini/04_hft_feasibility_assessment.md) — **HFT Feasibility Assessment** (Module 3)
+5. [`research/gemini/05_strategy_research_comparison.md`](./research/gemini/05_strategy_research_comparison.md) — **Strategy Research Comparison** (Module 4)
+6. [`research/gemini/06_mathematical_strategy_specifications.md`](./research/gemini/06_mathematical_strategy_specifications.md) — **Mathematical Strategy Specifications** (Module 4)
+7. [`research/gemini/07_recommended_python_technology_stack.md`](./research/gemini/07_recommended_python_technology_stack.md) — **Recommended Python Technology Stack** (Module 8)
+8. [`research/gemini/08_complete_system_architecture.md`](./research/gemini/08_complete_system_architecture.md) — **Complete System Architecture** (Module 6)
+9. [`research/gemini/09_risk_management_specification.md`](./research/gemini/09_risk_management_specification.md) — **Risk Management Specification** (Module 7)
+10. [`research/gemini/10_backtesting_and_validation_specification.md`](./research/gemini/10_backtesting_and_validation_specification.md) — **Backtesting & Validation Specification** (Module 5)
+11. [`research/gemini/11_development_roadmap.md`](./research/gemini/11_development_roadmap.md) — **Development Roadmap**
+12. [`research/gemini/12_infrastructure_and_operational_cost_estimate.md`](./research/gemini/12_infrastructure_and_operational_cost_estimate.md) — **Infrastructure & Operational Cost Estimate** (Module 9)
+13. [`research/gemini/13_key_technical_and_financial_risks.md`](./research/gemini/13_key_technical_and_financial_risks.md) — **Key Technical & Financial Risks**
+14. [`research/gemini/14_unanswered_questions_for_groww.md`](./research/gemini/14_unanswered_questions_for_groww.md) — **Unanswered Questions Requiring Groww Confirmation**
+15. [`research/gemini/15_macbook_air_m4_infrastructure_optimization.md`](./research/gemini/15_macbook_air_m4_infrastructure_optimization.md) — **Apple MacBook Air M4 (16 GB ARM64) Infrastructure Optimization**
+16. [`deliverables/16_quantpilot_control_center_architecture.md`](./deliverables/16_quantpilot_control_center_architecture.md) — **QuantPilot Control Center: System, Observability & Dashboard Architecture**
 
----
+### 3. QuantPilot Control Center UI/UX & Contract Specs (`docs/ui-ux/`)
+- [`docs/ui-ux/PRODUCT_REQUIREMENTS.md`](./docs/ui-ux/PRODUCT_REQUIREMENTS.md) — Product Requirements & 14 Acceptance Criteria (`AC-01..AC-14`)
+- [`docs/ui-ux/INFORMATION_ARCHITECTURE.md`](./docs/ui-ux/INFORMATION_ARCHITECTURE.md) — Navigation Architecture & Page Specs (Modules A–K)
+- [`docs/ui-ux/USER_JOURNEYS.md`](./docs/ui-ux/USER_JOURNEYS.md) — End-to-End Operational & Failure Recovery Journeys
+- [`docs/ui-ux/WIREFRAMES.md`](./docs/ui-ux/WIREFRAMES.md) — MacBook Air M4 (`1280×800 / 1440×900`) Wireframes & Modals
+- [`docs/ui-ux/DESIGN_SYSTEM.md`](./docs/ui-ux/DESIGN_SYSTEM.md) — Dark-Mode Tokens, Typography, Charting & Accessibility Standards
+- [`docs/ui-ux/COMPONENT_SPECIFICATION.md`](./docs/ui-ux/COMPONENT_SPECIFICATION.md) — React/TypeScript Hierarchy & Memory Hygiene
+- [`docs/ui-ux/DASHBOARD_API_CONTRACTS.md`](./docs/ui-ux/DASHBOARD_API_CONTRACTS.md) — FastAPI REST/WebSocket Contracts & 15 Observability Entities
+- [`docs/ui-ux/INTERACTION_SPECIFICATION.md`](./docs/ui-ux/INTERACTION_SPECIFICATION.md) — Confirmation Tiers, Emergency Stop 4-Tier Semantics & Live Gate
 
-## Core Verdict Summary
-
-- **Viable Horizon:** Multi-minute intraday (`ORB`, `>= 15m` horizon with external historical data) and multi-day/weekly systematic equity & derivatives (`Trend Following`, `Volatility Breakout`, `Volume Breakout`, `Survivorship-Free Daily Mean Reversion`).
-- **Unviable Horizon:** Sub-second scalping, latency arbitrage, and order-book market making (`~40–300+ ms` retail API RTT + 2026 STT + ₹20/order fees guarantee adverse selection and negative net expectancy).
-- **Mandatory Next Gate:** Obtain written Groww answers to [`deliverables/14_unanswered_questions_for_groww.md`](./deliverables/14_unanswered_questions_for_groww.md) and acquire survivorship-free external historical NSE data before writing production trading logic.
+### 4. Engineering Consolidation, ADRs & Milestones (`docs/`)
+- [`docs/research/CONSOLIDATED_RESEARCH.md`](./docs/research/CONSOLIDATED_RESEARCH.md) · [`docs/research/RESEARCH_INVENTORY.md`](./docs/research/RESEARCH_INVENTORY.md) · [`docs/research/RESEARCH_TO_IMPLEMENTATION_MATRIX.md`](./docs/research/RESEARCH_TO_IMPLEMENTATION_MATRIX.md)
+- [`docs/architecture/SYSTEM_ARCHITECTURE.md`](./docs/architecture/SYSTEM_ARCHITECTURE.md) · [`docs/architecture/DATA_FLOW.md`](./docs/architecture/DATA_FLOW.md) · [`docs/architecture/MAC_INFRASTRUCTURE.md`](./docs/architecture/MAC_INFRASTRUCTURE.md)
+- [`docs/decisions/ADR-0001-process-topology.md`](./docs/decisions/ADR-0001-process-topology.md) through [`docs/decisions/ADR-0006-numerical-stack.md`](./docs/decisions/ADR-0006-numerical-stack.md)
+- [`docs/milestones/M0_STATUS.md`](./docs/milestones/M0_STATUS.md) · [`docs/milestones/M1_STATUS.md`](./docs/milestones/M1_STATUS.md) · [`docs/milestones/M2_STATUS.md`](./docs/milestones/M2_STATUS.md)

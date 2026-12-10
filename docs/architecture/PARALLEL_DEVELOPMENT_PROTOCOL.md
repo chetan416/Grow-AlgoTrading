@@ -1,6 +1,7 @@
 # Parallel Development Protocol — Claude (backend) + Gemini (frontend)
 
-> **Status:** Active from M2 · **Decided by:** project owner · **Records:** ADR-0005, `GEMINI.md`, `prompts/parallel_track_prompts.md`
+> **Status:** **Superseded 2026-12-10 by ADR-0008** (unified backend + frontend track). Kept for history.
+> Previously: Active from M2 · **Decided by:** project owner · **Records:** ADR-0005, `GEMINI.md`, `prompts/parallel_track_prompts.md`
 
 ## 1. Roles
 

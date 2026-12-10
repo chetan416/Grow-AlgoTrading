@@ -1,6 +1,6 @@
 # ADR-0005: Repository Layout and Two-Track Ownership
 
-- **Status:** Accepted (M2, 2026-12-10; owner approval 2026-12-10)
+- **Status:** Accepted (M2, 2026-12-10); ownership split **superseded by ADR-0008** (unified track) — the directory layout still applies
 - **Sources:** Owner's QuantPilot parallel-development plan; `PARALLEL_DEVELOPMENT_PROTOCOL.md`
 
 ## Context
