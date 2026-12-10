@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 
 from growalgo.security.secrets import SecretName
 from groww_credential_doctor import describe, shape_of
-from store_groww_credential import check
+from store_groww_credential import check, clipboard_hint, normalize
 
 NOW = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
 CLAIM_VALUE = "owner-identifier-should-not-print"
@@ -52,5 +52,10 @@ def test_store_tool_rejects_short_or_broken_values() -> None:
     assert check(tok, "") is not None
     assert check(tok, "elevenchars") is not None
     assert check(tok, "a.b c." + "x" * 200) is not None
-    assert check(tok, "a" * 150 + "." + "b" * 150 + "." + "c" * 50) is None
+    good = "eyJ" + "a" * 150 + "." + "b" * 150 + "." + "c" * 50
+    assert check(tok, good) is None
+    wrapped = good[:100] + "\n" + good[100:250] + " \n" + good[250:] + "\n"
+    assert normalize(tok, wrapped) == good
+    assert check(tok, normalize(tok, "Access token: " + good)) is not None
+    assert good[:10] not in clipboard_hint(wrapped)
     assert check(SecretName.GROWW_API_SECRET, "short") is not None

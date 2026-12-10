@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import re
 import subprocess
 import sys
 
@@ -29,6 +30,22 @@ JWT_NAMES = {SecretName.GROWW_ACCESS_TOKEN, SecretName.GROWW_API_KEY}
 MIN_JWT_LEN = 100
 MIN_SECRET_LEN = 16
 JWT_DOTS = 2
+JWT_RE = re.compile(r"^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$")
+
+
+def normalize(name: SecretName, raw: str) -> str:
+    """JWTs never contain whitespace, so line wraps from copying are removed for them."""
+    return "".join(raw.split()) if name in JWT_NAMES else raw.strip()
+
+
+def clipboard_hint(raw: str) -> str:
+    """Shape of the clipboard text, for error messages. Never includes content."""
+    pieces = raw.split()
+    jwt_like = sum(1 for p in pieces if p.startswith("eyJ"))
+    return (
+        f"clipboard had {len(raw)} characters in {len(pieces)} piece(s), "
+        f"{jwt_like} starting like a token"
+    )
 
 
 def check(name: SecretName, value: str) -> str | None:
@@ -37,7 +54,7 @@ def check(name: SecretName, value: str) -> str | None:
         return "nothing was pasted"
     if any(c.isspace() for c in value):
         return "it contains spaces or line breaks inside; copy it again in one piece"
-    if name in JWT_NAMES and (value.count(".") != JWT_DOTS or len(value) < MIN_JWT_LEN):
+    if name in JWT_NAMES and (not JWT_RE.match(value) or len(value) < MIN_JWT_LEN):
         return (
             f"{name.value} should be a long token with two dots (a JWT, usually 300+ "
             f"characters); this has {len(value)} characters. Copy it from Groww's API-keys page"
@@ -65,12 +82,14 @@ def main() -> int:
         return 0
 
     if args.prompt:
-        value = getpass.getpass(f"Paste {name.value} (hidden), then press Enter: ").strip()
+        raw = getpass.getpass(f"Paste {name.value} (hidden), then press Enter: ")
     else:
-        value = read_clipboard().strip()
+        raw = read_clipboard()
+    value = normalize(name, raw)
     problem = check(name, value)
     if problem:
         print(f"NOT stored: {problem}")
+        print(f"  ({clipboard_hint(raw)})")
         return 1
     keyring.set_password(KEYCHAIN_SERVICE, name.value, value)
     if not args.prompt:
