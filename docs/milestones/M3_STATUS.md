@@ -86,3 +86,16 @@ Give the engine one broker-neutral interface (`BrokerPort`) with two implementat
 - Token-call budget and limiter state are in memory; a restart resets them (persisted in M5).
 - Latency is logged per call but not yet aggregated (M11 metrics).
 - Market-data port deferred to M4.
+
+## Owner verification (2026-12-11)
+
+`tools/groww_readonly_check.py` (manual daily access token) succeeded against the live Groww API:
+
+- Profile, funds, positions, holdings and today's orders could all be read. Segments enabled: CASH, FNO, COMMODITY. Exchanges: NSE and BSE.
+- This worked from a non-whitelisted home IP on the free tier, so static IP applies to orders only (C-16).
+- **DDPI is not enabled.** Without DDPI, selling delivery (CNC) holdings needs a per-sale eDIS/TPIN authorisation in Groww, which an automated sell cannot do. Intraday (MIS) is unaffected. This must be decided before M12/M14 for any delivery strategy; it is recorded as Q26 in CONSOLIDATED_RESEARCH.
+- Lessons for the setup procedure:
+  - Groww access tokens are about 1,000+ characters, longer than macOS's 1,024-byte terminal line limit, so pasting at a hidden prompt truncates them.
+  - Store tokens with `tools/store_groww_credential.py`, which reads the clipboard.
+  - `tools/groww_credential_doctor.py` diagnoses 401s without revealing values.
+
