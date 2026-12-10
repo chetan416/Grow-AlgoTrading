@@ -1,0 +1,133 @@
+{
+  "schema_version": "1",
+  "service_kinds": [
+    "DETERMINISTIC",
+    "AI_OFFLINE"
+  ],
+  "service_statuses": [
+    "IDLE",
+    "RUNNING",
+    "WAITING",
+    "COMPLETED",
+    "FAILED",
+    "PAUSED",
+    "DISCONNECTED",
+    "DISABLED"
+  ],
+  "services": [
+    {
+      "kind": "DETERMINISTIC",
+      "modules": [
+        "universe",
+        "marketdata"
+      ],
+      "name": "Market Scanner",
+      "pausable": true,
+      "process": "P1_MARKET_DATA",
+      "responsibility": "Acquire market data and maintain the eligible instrument universe",
+      "service_id": "market-scanner"
+    },
+    {
+      "kind": "DETERMINISTIC",
+      "modules": [
+        "validation"
+      ],
+      "name": "Market Data Validator",
+      "pausable": false,
+      "process": "P1_MARKET_DATA",
+      "responsibility": "Reject or quarantine invalid, stale or inconsistent market data",
+      "service_id": "data-validator"
+    },
+    {
+      "kind": "DETERMINISTIC",
+      "modules": [
+        "features",
+        "strategies"
+      ],
+      "name": "Strategy Evaluator",
+      "pausable": true,
+      "process": "P2_TRADING_ENGINE",
+      "responsibility": "Compute causal features and evaluate enabled strategies",
+      "service_id": "strategy-evaluator"
+    },
+    {
+      "kind": "DETERMINISTIC",
+      "modules": [
+        "strategies",
+        "signals"
+      ],
+      "name": "Signal Generator",
+      "pausable": true,
+      "process": "P2_TRADING_ENGINE",
+      "responsibility": "Emit and pre-validate trading signals from strategy outputs",
+      "service_id": "signal-generator"
+    },
+    {
+      "kind": "DETERMINISTIC",
+      "modules": [
+        "risk"
+      ],
+      "name": "Risk Manager",
+      "pausable": false,
+      "process": "P2_TRADING_ENGINE",
+      "responsibility": "Independently authorise or reject every order intent; enforce lockouts",
+      "service_id": "risk-manager"
+    },
+    {
+      "kind": "DETERMINISTIC",
+      "modules": [
+        "execution",
+        "paper"
+      ],
+      "name": "Execution Manager",
+      "pausable": false,
+      "process": "P2_TRADING_ENGINE",
+      "responsibility": "Persist approved intents and submit orders (paper or live) without blind retries",
+      "service_id": "execution-manager"
+    },
+    {
+      "kind": "DETERMINISTIC",
+      "modules": [
+        "reconciliation",
+        "portfolio"
+      ],
+      "name": "Portfolio Reconciler",
+      "pausable": false,
+      "process": "P2_TRADING_ENGINE",
+      "responsibility": "Reconcile orders, fills and positions with broker or paper state",
+      "service_id": "portfolio-reconciler"
+    },
+    {
+      "kind": "DETERMINISTIC",
+      "modules": [
+        "analytics"
+      ],
+      "name": "Analytics Engine",
+      "pausable": true,
+      "process": "BATCH",
+      "responsibility": "Compute costs, P&L attribution and performance metrics",
+      "service_id": "analytics-engine"
+    },
+    {
+      "kind": "DETERMINISTIC",
+      "modules": [
+        "system",
+        "monitoring"
+      ],
+      "name": "Supervisor",
+      "pausable": false,
+      "process": "P2_TRADING_ENGINE",
+      "responsibility": "Preflight, heartbeats, staleness and kill-switch supervision",
+      "service_id": "supervisor"
+    },
+    {
+      "kind": "AI_OFFLINE",
+      "modules": [],
+      "name": "AI Research Assistant",
+      "pausable": false,
+      "process": "OFFLINE",
+      "responsibility": "Offline, human-reviewed research and post-trade diagnostics on read-only exports; no credentials, no execution, no risk authority",
+      "service_id": "research-assistant"
+    }
+  ]
+}

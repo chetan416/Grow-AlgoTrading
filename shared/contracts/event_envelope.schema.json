@@ -1,0 +1,391 @@
+{
+  "$defs": {
+    "EntityRefs": {
+      "additionalProperties": false,
+      "description": "Typed links to domain entities, used for filtering and trace reconstruction.",
+      "properties": {
+        "broker_order_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Broker Order Id"
+        },
+        "instrument": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Instrument"
+        },
+        "order_ref": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9]{8,20}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Order Ref"
+        },
+        "risk_decision_id": {
+          "anyOf": [
+            {
+              "description": "26-char Crockford base32 ULID",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Risk Decision Id"
+        },
+        "signal_id": {
+          "anyOf": [
+            {
+              "description": "26-char Crockford base32 ULID",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Signal Id"
+        },
+        "strategy_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Strategy Id"
+        },
+        "strategy_version": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Strategy Version"
+        },
+        "trade_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Trade Id"
+        }
+      },
+      "title": "EntityRefs",
+      "type": "object"
+    },
+    "ErrorInfo": {
+      "additionalProperties": false,
+      "description": "Error details. Messages must already be redacted.",
+      "properties": {
+        "category": {
+          "description": "e.g. NETWORK, BROKER, VALIDATION, INTERNAL",
+          "maxLength": 64,
+          "title": "Category",
+          "type": "string"
+        },
+        "code": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Code"
+        },
+        "message": {
+          "maxLength": 1000,
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "category",
+        "message"
+      ],
+      "title": "ErrorInfo",
+      "type": "object"
+    },
+    "EventCategory": {
+      "enum": [
+        "MARKET_DATA",
+        "STRATEGY",
+        "RISK",
+        "EXECUTION",
+        "RECONCILIATION",
+        "SYSTEM",
+        "AUDIT"
+      ],
+      "title": "EventCategory",
+      "type": "string"
+    },
+    "EventType": {
+      "enum": [
+        "DATA_FETCHED",
+        "BAR_CLOSED",
+        "DATA_REJECTED",
+        "FEED_STALE",
+        "FEED_RECOVERED",
+        "UNIVERSE_REFRESHED",
+        "FEATURES_COMPUTED",
+        "STRATEGY_EVALUATED",
+        "SIGNAL_GENERATED",
+        "SIGNAL_VALIDATED",
+        "SIGNAL_REJECTED",
+        "RISK_APPROVED",
+        "RISK_REJECTED",
+        "LOCKOUT_ENTERED",
+        "LOCKOUT_CLEARED",
+        "ORDER_INTENT_PERSISTED",
+        "ORDER_SUBMITTED",
+        "BROKER_RESPONSE",
+        "ORDER_UNKNOWN",
+        "ORDER_CANCELLED",
+        "ORDER_RECONCILED",
+        "TRADE_RECORDED",
+        "POSITION_MISMATCH",
+        "PORTFOLIO_UPDATED",
+        "SERVICE_STARTED",
+        "SERVICE_STOPPED",
+        "HEARTBEAT",
+        "PREFLIGHT_FAILED",
+        "TASK_STARTED",
+        "TASK_COMPLETED",
+        "TASK_FAILED",
+        "OPERATOR_COMMAND",
+        "CONFIG_CHANGED",
+        "MODE_CHANGED",
+        "STRATEGY_VERSION_CHANGED"
+      ],
+      "title": "EventType",
+      "type": "string"
+    },
+    "JsonValue": {},
+    "Outcome": {
+      "description": "What happened, from the emitting service's point of view.",
+      "enum": [
+        "INFO",
+        "OK",
+        "REJECTED",
+        "ERROR"
+      ],
+      "title": "Outcome",
+      "type": "string"
+    },
+    "TradingMode": {
+      "description": "Strictly separated operating modes.",
+      "enum": [
+        "RESEARCH",
+        "PAPER",
+        "LIVE"
+      ],
+      "title": "TradingMode",
+      "type": "string"
+    }
+  },
+  "$id": "growalgo/event_envelope.schema.json",
+  "additionalProperties": false,
+  "description": "One immutable event. ``event_id`` is the deduplication key.",
+  "properties": {
+    "category": {
+      "$ref": "#/$defs/EventCategory"
+    },
+    "duration_ms": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Duration Ms"
+    },
+    "error": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ErrorInfo"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "event_id": {
+      "description": "26-char Crockford base32 ULID",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "mode": {
+      "$ref": "#/$defs/TradingMode"
+    },
+    "occurred_at": {
+      "description": "UTC timestamp of the action",
+      "format": "date-time",
+      "title": "Occurred At",
+      "type": "string"
+    },
+    "outcome": {
+      "$ref": "#/$defs/Outcome",
+      "default": "INFO"
+    },
+    "parent_event_id": {
+      "anyOf": [
+        {
+          "description": "26-char Crockford base32 ULID",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Parent Event Id"
+    },
+    "payload": {
+      "additionalProperties": {
+        "$ref": "#/$defs/JsonValue"
+      },
+      "description": "Structured decision evidence: inputs, rules, outputs",
+      "title": "Payload",
+      "type": "object"
+    },
+    "refs": {
+      "$ref": "#/$defs/EntityRefs",
+      "default": {
+        "broker_order_id": null,
+        "instrument": null,
+        "order_ref": null,
+        "risk_decision_id": null,
+        "signal_id": null,
+        "strategy_id": null,
+        "strategy_version": null,
+        "trade_id": null
+      }
+    },
+    "retry_count": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Retry Count",
+      "type": "integer"
+    },
+    "schema_version": {
+      "const": "1",
+      "default": "1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "sequence": {
+      "description": "Monotonic per-source counter; orders same-ms events",
+      "minimum": 0,
+      "title": "Sequence",
+      "type": "integer"
+    },
+    "source": {
+      "description": "Registered service identifier",
+      "pattern": "^[a-z][a-z0-9-]{1,47}$",
+      "title": "Source",
+      "type": "string"
+    },
+    "summary": {
+      "description": "One-line human-readable description",
+      "maxLength": 500,
+      "title": "Summary",
+      "type": "string"
+    },
+    "task_id": {
+      "anyOf": [
+        {
+          "description": "26-char Crockford base32 ULID",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Task Id"
+    },
+    "trace_id": {
+      "anyOf": [
+        {
+          "description": "26-char Crockford base32 ULID",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Shared by every event of one trading workflow",
+      "title": "Trace Id"
+    },
+    "type": {
+      "$ref": "#/$defs/EventType"
+    }
+  },
+  "required": [
+    "event_id",
+    "occurred_at",
+    "source",
+    "sequence",
+    "category",
+    "type",
+    "mode",
+    "summary"
+  ],
+  "title": "EventEnvelope",
+  "type": "object",
+  "x-schema-version": "1"
+}
