@@ -96,7 +96,8 @@
             "OPEN",
             "POST_CLOSE",
             "CLOSED",
-            "WEEKEND"
+            "WEEKEND",
+            "HOLIDAY"
           ],
           "title": "Phase",
           "type": "string"

@@ -95,7 +95,7 @@ class TestReads:
         assert data["lockout"] == "UNKNOWN"
         states = {c["component"]: c["state"] for c in data["components"]}
         assert states == {
-            "P1_MARKET_DATA": "NOT_RUNNING",
+            "P1_MARKET_DATA": "UNKNOWN",  # P1 has never run: no evidence either way
             "P2_TRADING_ENGINE": "NOT_RUNNING",
             "P3_CONTROL_CENTER": "RUNNING",
         }

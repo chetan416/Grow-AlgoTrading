@@ -7,6 +7,7 @@ files, so a change here that the UI does not handle fails ``npm test``.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
@@ -107,7 +108,7 @@ class HealthResponse(_Model):
 # --- /system/status ------------------------------------------------------------
 
 
-SessionPhase = Literal["PRE_OPEN", "OPEN", "POST_CLOSE", "CLOSED", "WEEKEND"]
+SessionPhase = Literal["PRE_OPEN", "OPEN", "POST_CLOSE", "CLOSED", "WEEKEND", "HOLIDAY"]
 
 
 class MarketSession(_Model):
@@ -222,6 +223,44 @@ class CommandResponse(_Model):
     meta: Meta
 
 
+# --- /marketdata/status (M4) -----------------------------------------------------------
+
+
+class IngestedFileView(_Model):
+    file_name: str
+    trade_date: date | None
+    received_at: AwareDatetime
+    status: Literal["ACCEPTED", "REJECTED"]
+    total_rows: int
+    accepted: int
+    rejected: int
+    flagged: int
+    detail: str
+    trace_id: str
+
+
+class MarketDataStatus(_Model):
+    available: bool = Field(description="False until P1 has created market.db")
+    source: str
+    inbox_path: str
+    latest_trade_date: date | None
+    expected_trade_date: date
+    stale: bool
+    calendar_verified: bool
+    calendar_note: str
+    accepted_days: int
+    bar_count: int
+    missing_days: tuple[date, ...] = Field(
+        description="Trading days (per calendar) between the first and expected date with no file"
+    )
+    recent_files: tuple[IngestedFileView, ...]
+
+
+class MarketDataStatusResponse(_Model):
+    data: MarketDataStatus
+    meta: Meta
+
+
 # --- events / traces / stream --------------------------------------------------------
 
 
@@ -276,5 +315,6 @@ API_MODELS: dict[str, type[BaseModel]] = {
     "trace_response": TraceResponse,
     "stream_event_message": StreamEventMessage,
     "stream_ping_message": StreamPingMessage,
+    "market_data_status_response": MarketDataStatusResponse,
 }
 """Exported to ``shared/contracts/api/<name>.schema.json``."""

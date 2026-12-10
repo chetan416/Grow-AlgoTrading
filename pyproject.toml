@@ -61,11 +61,13 @@ ignore = ["PLR2004"]  # magic numbers: thresholds are named in config, tests use
 [tool.mypy]
 python_version = "3.12"
 strict = true
-mypy_path = "src"
+mypy_path = "src:tests:tools"
 files = ["src", "tests", "tools"]
+explicit_package_bases = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests"]
 addopts = "-ra --strict-markers"
 asyncio_mode = "strict"
 asyncio_default_fixture_loop_scope = "function"

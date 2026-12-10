@@ -26,6 +26,13 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from growalgo.config.settings import Settings, live_readiness
 from growalgo.controlcenter.demo import demo_events
+from growalgo.controlcenter.p1_view import (
+    market_status,
+    p1_component,
+    p1_liveness,
+    p1_process,
+    service_status,
+)
 from growalgo.controlcenter.schemas import (
     CONTROL_CENTER_SOURCE,
     ApiError,
@@ -39,6 +46,7 @@ from growalgo.controlcenter.schemas import (
     EventPage,
     EventsResponse,
     HealthResponse,
+    MarketDataStatusResponse,
     Meta,
     ServiceCommandRequest,
     ServicesResponse,
@@ -65,10 +73,12 @@ from growalgo.controlcenter.security import (
 )
 from growalgo.controlcenter.session import market_session
 from growalgo.controlcenter.telemetry import CachedTelemetry
+from growalgo.domain.calendar import NseCalendar
 from growalgo.observability.events import EventEnvelope, EventType, Outcome
 from growalgo.observability.ids import new_id
-from growalgo.observability.services import SERVICE_REGISTRY, ServiceKind, ServiceStatus
+from growalgo.observability.services import SERVICE_REGISTRY, Process, ServiceKind, ServiceStatus
 from growalgo.storage.control_db import ControlDB, EventFilter
+from growalgo.storage.market_db import MarketReader
 
 API = "/api/v1"
 # Names only (P3 may not import growalgo.security.secrets). A test keeps this in
@@ -89,6 +99,9 @@ COMMAND_ROUTES: dict[str, str] = {
 AWAITING_P2 = "Recorded in control.db. The trading engine (P2) decides; it is not running yet."
 STREAM_POLL_S = 0.5
 STREAM_PING_S = 5.0
+IMPORT_POLL_S = 1.0
+IMPORT_BATCH = 500
+MARKET_CURSOR = "import.market.rowid"
 
 
 class ApiProblemError(Exception):
@@ -104,6 +117,7 @@ class P3Config:
     dist_dir: Path
     port: int = 8000
     dev: bool = False
+    market_db_path: Path | None = None  # default: next to control.db
     token: str = field(default_factory=new_session_token)
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
 
@@ -119,6 +133,32 @@ def create_app(config: P3Config) -> FastAPI:  # noqa: PLR0915 - route table in o
     db = ControlDB(config.db_path)
     telemetry = CachedTelemetry(settings)
     started_at = config.clock()
+    market_path = config.market_db_path or config.db_path.parent / "market.db"
+    market = MarketReader(market_path)
+    calendar = NseCalendar.bundled()
+    inbox_display = str(market_path.parent / "inbox")
+
+    def import_p1_events() -> int:
+        """Copy new P1 events (market.db, read-only) into control.db's stream."""
+        cursor = db.meta_int(MARKET_CURSOR)
+        if market.max_event_rowid() < cursor:
+            cursor = 0  # market.db was recreated; event_id de-duplication makes this safe
+        added = 0
+        while True:
+            batch = market.events_after(cursor, IMPORT_BATCH)
+            if not batch:
+                return added
+            cursor = batch[-1][0]
+            added += db.import_events(
+                [e for _, e in batch], cursor_key=MARKET_CURSOR, cursor=cursor
+            )
+            if len(batch) < IMPORT_BATCH:
+                return added
+
+    async def importer() -> None:
+        while True:
+            await asyncio.to_thread(import_p1_events)
+            await asyncio.sleep(IMPORT_POLL_S)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -132,9 +172,14 @@ def create_app(config: P3Config) -> FastAPI:  # noqa: PLR0915 - route table in o
             outcome=Outcome.OK if health.preflight_ok else Outcome.INFO,
             payload={"preflight": {c.name: c.ok for c in health.preflight}},
         )
+        task = asyncio.create_task(importer())
         try:
             yield
         finally:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+            market.close()
             db.record(
                 source=CONTROL_CENTER_SOURCE,
                 type=EventType.SERVICE_STOPPED,
@@ -197,7 +242,12 @@ def create_app(config: P3Config) -> FastAPI:  # noqa: PLR0915 - route table in o
 
     @app.get(f"{API}/health/metrics", response_model=HealthResponse)
     def health() -> HealthResponse:
-        return HealthResponse(data=telemetry.get(), meta=meta())
+        data = telemetry.get()
+        live = p1_liveness(market.heartbeats(), config.clock())
+        processes = tuple(
+            p1_process(live) if p.process == "P1_MARKET_DATA" else p for p in data.processes
+        )
+        return HealthResponse(data=data.model_copy(update={"processes": processes}), meta=meta())
 
     @app.get(f"{API}/system/status", response_model=SystemStatusResponse)
     def system_status() -> SystemStatusResponse:
@@ -207,22 +257,20 @@ def create_app(config: P3Config) -> FastAPI:  # noqa: PLR0915 - route table in o
             last_heartbeat=config.clock(),
             detail="this process",
         )
-        absent = [
-            ComponentStatus(
-                component=c,
-                state="NOT_RUNNING",
-                last_heartbeat=None,
-                detail="no heartbeat source yet (process arrives in M4)",
-            )
-            for c in ("P1_MARKET_DATA", "P2_TRADING_ENGINE")
-        ]
+        p1 = p1_component(p1_liveness(market.heartbeats(), config.clock()))
+        p2 = ComponentStatus(
+            component="P2_TRADING_ENGINE",
+            state="NOT_RUNNING",
+            last_heartbeat=None,
+            detail="not built yet (paper trading arrives in M10)",
+        )
         status = SystemStatus(
             mode=settings.mode,
             live_readiness=tuple(
                 Check(name=i.name, ok=i.ok, detail=i.detail) for i in live_readiness(settings)
             ),
-            session=market_session(config.clock()),
-            components=(*absent, p3),
+            session=market_session(config.clock(), calendar),
+            components=(p1, p2, p3),
             lockout="UNKNOWN",
             lockout_detail="Reported by the trading engine (P2), which is not running yet",
             recorded_commands=len(db.commands(limit=500)),
@@ -254,27 +302,44 @@ def create_app(config: P3Config) -> FastAPI:  # noqa: PLR0915 - route table in o
     @app.get(f"{API}/services", response_model=ServicesResponse)
     def services() -> ServicesResponse:
         recorded = db.commands(limit=500)
+        applied = market.applied_command_ids()
+        beats = market.heartbeats()
+        now = config.clock()
         views = []
         for d in SERVICE_REGISTRY:
+            hb = beats.get(d.service_id)
             if d.kind is ServiceKind.AI_OFFLINE:
                 status, detail = (
                     ServiceStatus.DISABLED,
                     "Offline research only; no runtime presence",
                 )
+            elif d.process is Process.P1_MARKET_DATA:
+                status, detail = service_status(hb, now)
             else:
                 status = ServiceStatus.DISCONNECTED
                 detail = f"No heartbeat yet: {d.process.value} is not running"
-            pending = tuple(c.command for c in recorded if c.target == d.service_id)
+            pending = tuple(
+                c.command
+                for c in recorded
+                if c.target == d.service_id and c.command_id not in applied
+            )
             views.append(
                 ServiceView(
                     descriptor=d,
                     status=status,
                     status_detail=detail,
-                    last_heartbeat=None,
+                    last_heartbeat=hb.at if hb else None,
                     pending_commands=pending,
                 )
             )
         return ServicesResponse(data=tuple(views), meta=meta())
+
+    @app.get(f"{API}/marketdata/status", response_model=MarketDataStatusResponse)
+    def marketdata_status() -> MarketDataStatusResponse:
+        status = market_status(market, calendar, config.clock(), inbox_display)
+        latest_file = status.recent_files[0].received_at if status.recent_files else None
+        m = meta().model_copy(update={"data_as_of": latest_file, "stale": status.stale})
+        return MarketDataStatusResponse(data=status, meta=m)
 
     # --- operator commands --------------------------------------------------------
 

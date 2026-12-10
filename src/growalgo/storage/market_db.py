@@ -346,6 +346,10 @@ class MarketReader:
             (int(r["rowid"]), EventEnvelope.model_validate(json.loads(r["envelope"]))) for r in rows
         ]
 
+    def max_event_rowid(self) -> int:
+        rows = self._rows("SELECT COALESCE(MAX(rowid), 0) AS r FROM events")
+        return int(rows[0]["r"]) if rows else 0
+
     def heartbeats(self) -> dict[str, Heartbeat]:
         return {
             r["service_id"]: Heartbeat(
