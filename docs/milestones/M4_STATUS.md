@@ -1,6 +1,6 @@
 # M4 — Market data ingestion and validation (+ D5 dashboard)
 
-> **Status:** Built — awaiting owner check with a real NSE file · **Branch:** `feature/trading-engine` · **Decision:** manual NSE inbox (owner, 2026-12-11; CONSOLIDATED_RESEARCH C-18)
+> **Status:** Done — confirmed on real NSE files 2026-12-11 · **Branch:** `feature/trading-engine` · **Decision:** manual NSE inbox (owner, 2026-12-11; CONSOLIDATED_RESEARCH C-18)
 
 ## 1. Objective
 
@@ -40,10 +40,11 @@ Give the engine trustworthy daily market data at zero cost, within NSE's terms. 
 | 4 | P1 liveness is honest in the UI | `test_p3_p1_integration.py`: stale or stopped heartbeat is never RUNNING |
 | 5 | Operator pause reaches P1 and is acknowledged | pause round-trip test; refused for a non-pausable service |
 | 6 | `make check` green | ruff, mypy (83 files), pytest 315, vitest 55, build, secret scan, smoke |
+| 7 | Parser works on real NSE files | Owner's bhavcopies for 2026-12-09 (3755 rows: 2969 EQ/BE accepted, 0 rejected, 1 flagged) and 2026-12-10 (3714 rows: 2968 accepted, 0 rejected, 3 flagged). The 4 flags are all `bar.price_jump` (MONOMARK +24 %, ENCUBE +52 %, KAPSTON −78 %, SPAL −78 %). The two −78 % moves look like splits or bonus issues. NSE's multi-report bundle `Reports-Daily-Multiple.zip` was correctly REJECTED ("zip must contain exactly one .csv file") |
 
 ## 5. Limitations
 
-- **Parser not yet confirmed on a real NSE file.** Column names follow NSE's UDiFF format. If they differ, the file is quarantined whole, never half-read. The owner's first real file confirms it.
+- **Subfolders in `data/inbox/` are ignored without a message.** P1 reads only top-level files. The unpacked `Reports-Daily-Multiple/` folder (about 70 other NSE reports) sits there unreported. A small fix: emit one `INBOX_IGNORED` notice per folder.
 - **2026 holiday list is incomplete** (`verified: false`; only 26 Jan and 25 Dec). A missing weekday is reported as "missing, or a holiday not in the calendar". The owner should complete it from NSE's circular.
 - **Groww daily-candle adapter not built.** It is deferred until the owner subscribes, because its endpoint and history depth must be checked against Groww's docs at that time (A8).
 - **No corporate-action adjustment or history backfill.** Backtesting (M8) needs years of history, which needs licensed data. That decision is due before M8.
@@ -51,4 +52,4 @@ Give the engine trustworthy daily market data at zero cost, within NSE's terms. 
 
 ## 6. Next
 
-The owner drops one real bhavcopy. If it is accepted, M4 is done. Next is **M5 (historical storage)**: Parquet history, DuckDB queries within the memory cap, backups with `VACUUM INTO` and a restore test.
+M4 is done. Next is **M5 (historical storage)**: Parquet history, DuckDB queries within the memory cap, backups with `VACUUM INTO` and a restore test.
