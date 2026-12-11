@@ -7,9 +7,12 @@ Each ``tick``:
    command in its own ``market.db`` and emits an ``OPERATOR_COMMAND`` outcome
    event linked to the operator's request (same trace).
 2. Unless paused, ingest everything waiting in the inbox.
-3. Check freshness: emit ``FEED_STALE`` once when the latest expected trading
+3. Report folders in the inbox once each (P1 reads only top-level files).
+4. Check freshness: emit ``FEED_STALE`` once when the latest expected trading
    day's file is missing, and ``FEED_RECOVERED`` when it arrives.
-4. Write heartbeats for market-scanner and data-validator.
+5. Housekeeping (ADR-0010): Parquet history sync and daily backups. Runs even
+   while the scanner is paused; pausing stops inbox scanning only.
+6. Write heartbeats for market-scanner and data-validator.
 """
 
 from __future__ import annotations
@@ -24,6 +27,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 from growalgo.domain.calendar import NseCalendar
+from growalgo.marketdata.housekeeping import Housekeeping
 from growalgo.marketdata.inbox import SCANNER, VALIDATOR, InboxProcessor, IngestResult
 from growalgo.observability.events import ErrorInfo, EventType, Outcome
 from growalgo.storage.eventlog import open_reader
@@ -35,6 +39,7 @@ P1_SERVICES = (SCANNER, VALIDATOR)
 PAUSE_COMMANDS = {"PAUSE_SERVICE": True, "RESUME_SERVICE": False}
 META_PAUSED = "paused.market-scanner"
 META_STALE_FOR = "stale_reported_for"
+META_IGNORED_FOLDERS = "ignored_folders_reported"
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +89,7 @@ class P1Service:
         control_db: Path,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         pid: int | None = None,
+        housekeeping: Housekeeping | None = None,
     ) -> None:
         self._db = db
         self._processor = processor
@@ -92,6 +98,8 @@ class P1Service:
         self._clock = clock
         self._pid = pid if pid is not None else os.getpid()
         self._last_result: IngestResult | None = None
+        self._housekeeping = housekeeping
+        self._ignored: list[str] = []
 
     @property
     def paused(self) -> bool:
@@ -125,7 +133,10 @@ class P1Service:
             results = self._processor.process_all()
             if results:
                 self._last_result = results[-1]
+            self._report_ignored_folders()
         self._check_freshness()
+        if self._housekeeping is not None:
+            self._housekeeping.run(accepted=any(r.status == "ACCEPTED" for r in results))
         self._heartbeats()
         return results
 
@@ -159,6 +170,25 @@ class P1Service:
                     payload={"command": c.command, "target": c.target, "reason": c.reason},
                 )
             log.info("command %s %s", c.command, "applied" if ok else "refused")
+
+    def _report_ignored_folders(self) -> None:
+        self._ignored = self._processor.ignored_folders()
+        reported = set(json.loads(self._db.meta(META_IGNORED_FOLDERS) or "[]"))
+        new = [f for f in self._ignored if f not in reported]
+        for name in new:
+            self._db.emit(
+                source=SCANNER,
+                type=EventType.DATA_REJECTED,
+                outcome=Outcome.INFO,
+                summary=(
+                    f"Ignored folder '{name}' in the inbox: P1 reads only bhavcopy files"
+                    " placed directly in data/inbox"
+                )[:500],
+                payload={"folder": name, "rule_id": "inbox.folder_ignored"},
+            )
+        if new or reported - set(self._ignored):
+            # Remember only folders still present, so a re-added folder is reported again.
+            self._db.set_meta(META_IGNORED_FOLDERS, json.dumps(sorted(self._ignored)))
 
     def _check_freshness(self) -> None:
         now = self._clock()
@@ -214,6 +244,8 @@ class P1Service:
             if self.paused
             else f"Watching inbox; latest data {latest.isoformat() if latest else 'none yet'}"
         )
+        if self._ignored and not self.paused:
+            scan_detail += f"; {len(self._ignored)} folder(s) in inbox ignored"
         self._db.heartbeat(
             SCANNER, "PAUSED" if self.paused else "RUNNING", scan_detail, self._pid, now
         )

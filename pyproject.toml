@@ -32,6 +32,7 @@ dev = [
 [project.scripts]
 quantpilot = "growalgo.controlcenter.__main__:main"
 quantpilot-p1 = "growalgo.marketdata.__main__:main"
+quantpilot-data = "growalgo.storage.cli:main"
 
 [build-system]
 requires = ["hatchling>=1.25"]
@@ -71,3 +72,8 @@ pythonpath = ["tests"]
 addopts = "-ra --strict-markers"
 asyncio_mode = "strict"
 asyncio_default_fixture_loop_scope = "function"
+
+[[tool.mypy.overrides]]
+# pyarrow ships no type information; its use is confined to storage/history.py.
+module = ["pyarrow", "pyarrow.*"]
+ignore_missing_imports = true

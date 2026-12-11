@@ -3,7 +3,8 @@
 #                http://127.0.0.1:8000). Ctrl+C stops both.
 #   make dev     same, with P3 in --dev mode + Vite hot reload on http://127.0.0.1:5173
 #   make check   every gate CI runs: lint, types, tests, secret scan, UI build, smoke test
-.PHONY: run dev ui ui-deps check check-py check-ui secrets smoke contracts
+#   make verify-data  history matches market.db; latest backups pass a restore test
+.PHONY: run dev ui ui-deps check check-py check-ui secrets smoke contracts verify-data
 
 UI_SRC := $(shell find frontend/src frontend/index.html frontend/package.json frontend/vite.config.ts shared/contracts -type f -not -path '*/generated/*' 2>/dev/null)
 
@@ -44,6 +45,9 @@ secrets:
 
 smoke: ui
 	uv run python tools/smoke_p3.py
+
+verify-data:
+	uv run quantpilot-data verify
 
 check: check-py check-ui secrets smoke
 	@echo "all checks passed"

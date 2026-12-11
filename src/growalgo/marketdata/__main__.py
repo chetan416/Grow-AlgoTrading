@@ -1,13 +1,13 @@
 """Run P1: ``uv run quantpilot-p1`` (or ``python -m growalgo.marketdata``).
 
 One instance only: an exclusive lock on ``data/p1.lock`` guarantees a single
-writer for ``market.db`` (ADR-0002). Stops cleanly on Ctrl+C or SIGTERM.
+writer for ``market.db``, ``history/`` and ``backups/`` (ADR-0002, ADR-0010).
+Stops cleanly on Ctrl+C or SIGTERM.
 """
 
 from __future__ import annotations
 
 import argparse
-import fcntl
 import logging
 import signal
 import sys
@@ -17,9 +17,12 @@ from types import FrameType
 
 from growalgo.config.settings import Settings
 from growalgo.domain.calendar import NseCalendar
+from growalgo.marketdata.housekeeping import Housekeeping
 from growalgo.marketdata.inbox import InboxPaths, InboxProcessor
 from growalgo.marketdata.service import P1Service
 from growalgo.security.redaction import RedactingFilter
+from growalgo.storage.history import HistoryExporter
+from growalgo.storage.locks import p1_lock
 from growalgo.storage.market_db import MarketDB
 
 
@@ -40,22 +43,29 @@ def main() -> int:
 
     data_dir: Path = args.data_dir
     data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-    lock_file = (data_dir / "p1.lock").open("w")
-    try:
-        fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        log.error("another P1 is already running (data/p1.lock is held)")
+    lock = p1_lock(data_dir)
+    if not lock.acquire():
+        log.error("another P1 (or quantpilot-data) is running: data/p1.lock is held")
         return 1
 
     paths = InboxPaths.under(data_dir)
     paths.ensure()
     calendar = NseCalendar.bundled()
-    db = MarketDB(data_dir / "market.db", settings.mode)
+    market_path = data_dir / "market.db"
+    db = MarketDB(market_path, settings.mode)
+    housekeeping = Housekeeping(
+        db=db,
+        exporter=HistoryExporter(market_path, data_dir / "history"),
+        backup_dir=settings.resolved_backup_dir(),
+        databases=[market_path, data_dir / "control.db"],
+        keep=settings.backup_keep,
+    )
     service = P1Service(
         db=db,
         processor=InboxProcessor(db, paths, calendar),
         calendar=calendar,
         control_db=data_dir / "control.db",
+        housekeeping=housekeeping,
     )
     stop = threading.Event()
 
@@ -76,8 +86,7 @@ def main() -> int:
     finally:
         service.stop()
         db.close()
-        fcntl.flock(lock_file, fcntl.LOCK_UN)
-        lock_file.close()
+        lock.release()
     return 0
 
 

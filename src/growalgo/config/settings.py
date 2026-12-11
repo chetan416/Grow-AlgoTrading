@@ -44,8 +44,15 @@ class Settings(BaseSettings):
         description="How the daily Groww token is obtained; both need a human each day (ADR-0007)",
     )
     duckdb_memory_limit_gb: float = Field(default=2.0, gt=0, le=8)
+    backup_dir: Path | None = Field(
+        default=None, description="Where P1 writes database backups (default: <data_dir>/backups)"
+    )
+    backup_keep: int = Field(default=14, ge=2, le=365, description="Backups kept per database")
     min_free_disk_gb: float = Field(default=10.0, ge=1)
     max_swap_used_gb: float = Field(default=12.0, gt=0)
+
+    def resolved_backup_dir(self) -> Path:
+        return self.backup_dir or self.data_dir / "backups"
 
 
 class ComplianceRecord(BaseModel):

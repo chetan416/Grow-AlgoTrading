@@ -113,6 +113,14 @@ class InboxProcessor:
             out.append(p)
         return out
 
+    def ignored_folders(self) -> list[str]:
+        """Folders in the inbox. P1 reads only files placed directly in it."""
+        if not self._paths.inbox.is_dir():
+            return []
+        return sorted(
+            p.name for p in self._paths.inbox.iterdir() if p.is_dir() and not p.name.startswith(".")
+        )
+
     def process_all(self) -> list[IngestResult]:
         return [self.process(p) for p in self.pending()]
 
