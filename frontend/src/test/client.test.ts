@@ -26,6 +26,22 @@ describe("api client", () => {
     expect(JSON.parse(String(post?.init?.body))).toEqual({ command: "LOCKOUT_NEW_ENTRIES", reason: "testing the stop" });
   });
 
+  it("renews the session after P3 restarts, without resending the command", async () => {
+    const calls = mockFetch({
+      "POST /api/v1/commands/lockout": {
+        status: 403,
+        body: { error: { code: "SESSION_TOKEN_REQUIRED", message: "missing or wrong token", trace_id: null } },
+      },
+    });
+    await expect(api.command("lockout", "LOCKOUT_NEW_ENTRIES", "testing the stop")).rejects.toMatchObject({
+      code: "SESSION_TOKEN_REQUIRED",
+      message: expect.stringContaining("NOT recorded"),
+    });
+    expect(calls.filter((c) => c.init?.method === "POST")).toHaveLength(1); // no automatic resend
+    await expect(api.command("lockout", "LOCKOUT_NEW_ENTRIES", "testing the stop")).rejects.toBeInstanceOf(ApiError);
+    expect(calls.filter((c) => c.url.endsWith("/session"))).toHaveLength(2); // token fetched again
+  });
+
   it("maps the error envelope to ApiError", async () => {
     mockFetch({ "POST /api/v1/services/risk-manager/pause": { status: 403, body: { error: { code: "SERVICE_NOT_PAUSABLE", message: "no", trace_id: null } } } });
     const err = await api.serviceCommand("risk-manager", "pause", "because").catch((e: unknown) => e);

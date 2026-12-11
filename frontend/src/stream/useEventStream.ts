@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, getSession } from "../api/client";
+import { api, getSession, resetSession } from "../api/client";
 import { validateStreamEventMessage, validateStreamPingMessage } from "../api/generated/validators";
 import type { StreamEventMessage, StreamPingMessage } from "../api/generated/types";
 import { backoffMs, mergeItems, type StreamItem } from "./merge";
@@ -57,7 +57,9 @@ export function useEventStream(enabled: boolean): EventStream {
         const q = new URLSearchParams({ token });
         if (lastId.current) q.set("after_event_id", lastId.current);
         ws = new WebSocket(`${proto}://${location.host}/ws/stream?${q.toString()}`);
+        let opened = false;
         ws.onopen = () => {
+          opened = true;
           attempt = 0;
           setState("LIVE");
           setError(null);
@@ -82,6 +84,9 @@ export function useEventStream(enabled: boolean): EventStream {
         ws.onclose = () => {
           ws = null;
           if (stopped) return;
+          // Refused before opening: most likely P3 restarted with a new session token.
+          // Drop the cached one so the next attempt fetches it (no endless 403 loop).
+          if (!opened) resetSession();
           schedule();
         };
       } catch (e) {

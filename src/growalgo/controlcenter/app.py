@@ -77,6 +77,7 @@ from growalgo.domain.calendar import NseCalendar
 from growalgo.observability.events import EventEnvelope, EventType, Outcome
 from growalgo.observability.ids import new_id
 from growalgo.observability.services import SERVICE_REGISTRY, Process, ServiceKind, ServiceStatus
+from growalgo.security.redaction import register_secret
 from growalgo.storage.control_db import ControlDB, EventFilter
 from growalgo.storage.market_db import MarketReader
 
@@ -129,6 +130,7 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
 
 def create_app(config: P3Config) -> FastAPI:  # noqa: PLR0915 - route table in one place
     settings = config.settings
+    register_secret(config.token)  # redacted from every log line, whatever the format
     origins = allowed_origins(config.port, dev=config.dev)
     db = ControlDB(config.db_path)
     telemetry = CachedTelemetry(settings)

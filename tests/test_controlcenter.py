@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import io
+import logging
 import sqlite3
 import stat
 from collections.abc import Iterator
@@ -14,6 +16,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from growalgo.config.settings import Settings
+from growalgo.controlcenter.__main__ import configure_logging
 from growalgo.controlcenter.app import CREDENTIAL_NAMES, P3Config, create_app
 from growalgo.controlcenter.contract_export import build_api_contract_files
 from growalgo.controlcenter.demo import demo_events, demo_trace_ids
@@ -517,3 +520,29 @@ def test_committed_api_contracts_match_code() -> None:
         assert path.read_text(encoding="utf-8") == content, (
             f"{name} is stale; run tools/export_contracts.py"
         )
+
+
+# --- session token never reaches the terminal log -----------------------------------------
+
+
+def test_uvicorn_websocket_log_lines_are_redacted(config: P3Config) -> None:
+    """Uvicorn logs rejected WebSocket URLs (token in the query) on its own loggers."""
+    root = logging.getLogger()
+    saved = (root.handlers[:], root.level)
+    buf = io.StringIO()
+    try:
+        configure_logging(buf)
+        create_app(config)  # registers this session's token as a secret
+        logging.getLogger("uvicorn.error").info(
+            '%s - "WebSocket /ws/stream?token=%s&after_event_id=%s" 403',
+            "127.0.0.1:53491",
+            config.token,
+            "01M9HV6BTT5QZDEVXASQ75VEJ2",
+        )
+        logging.getLogger("uvicorn.error").info("echo %s", config.token)  # any format
+    finally:
+        root.handlers[:], root.level = saved
+    out = buf.getvalue()
+    assert config.token not in out
+    assert "token=[REDACTED]&after_event_id=01M9HV6BTT5QZDEVXASQ75VEJ2" in out
+    assert "echo [REDACTED]" in out

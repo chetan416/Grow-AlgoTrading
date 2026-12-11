@@ -62,6 +62,12 @@ async function parse<T>(res: Response, validate: ValidateFn, what: string): Prom
   if (!res.ok) {
     if (validateErrorResponse(body)) {
       const e = (body as ErrorResponse).error;
+      if (res.status === 403 && e.code === "SESSION_TOKEN_REQUIRED") {
+        // P3 restarted and issued a new token. Fetch it next time; never auto-resend
+        // a command: the operator decides whether to repeat it.
+        resetSession();
+        throw new ApiError(403, e.code, "Control Center restarted: session renewed. Command NOT recorded; repeat it if still wanted.");
+      }
       throw new ApiError(res.status, e.code, e.message);
     }
     throw new ApiError(res.status, "HTTP_ERROR", `${what}: HTTP ${res.status}`);
@@ -80,7 +86,9 @@ async function get<T>(path: string, validate: ValidateFn, what: string): Promise
 }
 
 // --- session token ---------------------------------------------------------------
-// Fetched once per page load. Same-origin policy stops other sites reading it.
+// Fetched once and cached; dropped when P3 refuses it (P3 restarted with a new
+// token), so the next request fetches the new one. Same-origin policy stops other
+// sites reading it.
 
 let sessionPromise: Promise<SessionInfo> | null = null;
 
@@ -92,7 +100,7 @@ export function getSession(): Promise<SessionInfo> {
   return sessionPromise;
 }
 
-/** For tests. */
+/** Forget the cached token (P3 restarted, or tests). */
 export function resetSession(): void {
   sessionPromise = null;
 }
