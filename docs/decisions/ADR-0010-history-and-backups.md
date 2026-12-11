@@ -1,6 +1,6 @@
 # ADR-0010: Parquet History, DuckDB Reads, Backups and Restore
 
-- **Status:** Proposed (M5, 2026-12-11)
+- **Status:** Accepted (M5, 2026-12-11; owner approval 2026-12-11)
 - **Builds on:** ADR-0002 (single writer, Parquet + DuckDB, `VACUUM INTO`), ADR-0006 (numerical stack), M4 (`market.db`)
 - **Sources:** G07 §3 and §5, G15 §2.5; CONSOLIDATED_RESEARCH (hardware: 16 GB unified memory)
 

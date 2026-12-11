@@ -1,6 +1,6 @@
 # M5 — Historical storage
 
-> **Status:** Built — awaiting owner review · **Branch:** `feature/trading-engine` · **Decision record:** ADR-0010 (Proposed)
+> **Status:** Done (owner approval 2026-12-11) · **Branch:** `feature/trading-engine` · **Decision record:** ADR-0010 (Accepted)
 
 ## 1. Objective
 

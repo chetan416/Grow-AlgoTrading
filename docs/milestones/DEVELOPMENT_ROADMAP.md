@@ -10,7 +10,7 @@
 | M3 | Broker abstraction | `BrokerPort`, Groww adapter (read-only first), rate limiter, token lifecycle, fake broker for tests | D3 scaffold on mocks | No order endpoint reachable outside adapter; rate-limit tests | **Done** |
 | M3.5 | Control Center slice (D3–D4) | P3 FastAPI + `control.db`, React shell; real M1–M3 telemetry; labelled demo trace | D3 shell + D4 wiring | `make check` green; owner browser walkthrough | **Done** ([status](M3_5_STATUS.md)) |
 | M4 | Market data ingestion & validation | Free EOD data source (T-01a), validation, P1 process skeleton, heartbeats | D4–D6 | Bad data rejected with events | **Done** ([status](M4_STATUS.md)) |
-| M5 | Storage | Parquet history + DuckDB reads, verified backups, offline restore, writer lock (ADR-0010); `trading.db` schema moves to M9/M10 | — | Single-writer + restore test | Built — awaiting review ([status](M5_STATUS.md)) |
+| M5 | Storage | Parquet history + DuckDB reads, verified backups, offline restore, writer lock (ADR-0010); `trading.db` schema moves to M9/M10 | — | Single-writer + restore test | **Done** ([status](M5_STATUS.md)) |
 | M6 | Features | NumPy feature kernels, no look-ahead tests | — | Point-in-time tests | |
 | M7 | First strategy | One daily strategy with written hypothesis | D7–D8 | Spec reviewed | |
 | M8 | Backtesting & validation | Cost model (2026 STT), WFA/CPCV, DSR/PBO | D9 analytics | Passes validation or is rejected | |
