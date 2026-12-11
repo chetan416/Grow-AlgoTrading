@@ -1,0 +1,53 @@
+# Owner's Data Routine
+
+> NSE's website terms forbid automated collection (CONSOLIDATED_RESEARCH C-18). These downloads are done by hand in a browser. P1 does everything after the file lands in `data/inbox/`.
+
+## Every trading day, after about 19:00 IST
+
+1. On nseindia.com, open the daily reports for the capital market segment and download the **CM bhavcopy**: `BhavCopy_NSE_CM_0_0_0_<YYYYMMDD>_F_0000.csv.zip`.
+2. Drop the file **directly** into `data/inbox/`, not into a subfolder. P1 reports folders and does not read them.
+
+You don't need the other reports in NSE's multi-report bundle.
+
+## Once a week, and before any backtest
+
+1. On nseindia.com, open the corporate actions page for equities and choose a date range that **overlaps** your last download. A month back is fine: duplicates are ignored.
+2. Download the CSV and drop it into `data/inbox/`. P1 recognises it by its columns; the file name doesn't matter.
+3. Run:
+
+   ```bash
+   uv run quantpilot-data corporate-actions
+   ```
+
+   | Section | What to do |
+   |---|---|
+   | **Held for review** | Rights issues, demergers, schemes and unreadable splits or bonuses are never guessed. Read NSE's announcement, then add an entry to `config/corporate_action_overrides.json` (example below) and commit it. Until then, these stocks' bars are marked `ca_review` and strategies skip them. |
+   | **Factor mismatches** | The factor does not explain the ex-date price gap. Check the announcement. If NSE's text was misread, add an override. |
+   | **Unexplained price jumps** | A > 20 % move with no corporate action that day. Usually a real move. If it looks like a split or bonus, your corporate-actions download probably doesn't cover that date: download again with a wider range. |
+
+### Override example
+
+```json
+{
+  "overrides": [
+    {
+      "symbol": "EXAMPLE",
+      "ex_date": "2026-12-10",
+      "price_factor": 0.95,
+      "reason": "Rights 1:10 at Rs 50; TERP 95% of cum-rights close per NSE circular"
+    }
+  ]
+}
+```
+
+- `price_factor` multiplies prices **before** the ex-date: 0.5 for a 1:1 bonus, 0.2 for a split from Rs 10 to Rs 2.
+- `1.0` means "checked, no price adjustment needed".
+- `reason` is required.
+
+## Checks
+
+```bash
+uv run quantpilot-data status                       # coverage and backups
+uv run quantpilot-data verify                       # history, corporate actions, backups
+uv run quantpilot-data query KAPSTON --limit 10     # raw close / adjusted close per day
+```

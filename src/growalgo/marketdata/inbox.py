@@ -10,6 +10,9 @@ data-validator judges):
 5. Only then move the file to ``raw/nse/cm/<year>/`` (accepted) or
    ``quarantine/`` (rejected). If P1 dies between 4 and 5, step 2 finishes the
    move next time: ingestion is idempotent.
+
+NSE's corporate-actions CSV (ADR-0011) arrives the same way. It is recognised
+by its header and archived under ``raw/nse/cm/corporate-actions/``.
 """
 
 from __future__ import annotations
@@ -24,7 +27,13 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 from growalgo.domain.calendar import IST, NseCalendar
+from growalgo.domain.corporate_actions import CAKind, classify_purpose
 from growalgo.marketdata.bhavcopy import BhavcopyFormatError, date_from_filename, parse_bhavcopy
+from growalgo.marketdata.corporate_actions import (
+    CorporateActionsFormatError,
+    looks_like_corporate_actions,
+    parse_corporate_actions,
+)
 from growalgo.observability.events import EventType, Outcome, RuleEvaluation
 from growalgo.observability.ids import new_id
 from growalgo.storage.market_db import FileRecord, Finding, MarketDB, Tx
@@ -37,6 +46,7 @@ PARTIAL = (".crdownload", ".part", ".download", ".tmp")
 SETTLE_SECONDS = 3.0
 MAX_FILE_BYTES = 128 * 1024 * 1024
 FINDING_SAMPLE = 20
+CA_MAX_UNREADABLE = 0.05
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,7 +150,13 @@ class InboxProcessor:
                 path.name, "ALREADY_INGESTED", None, "identical file was ingested before"
             )
 
-        trace = new_id()
+        inc = _Incoming(path, sha, now, new_id())
+        if path.suffix.lower() == ".csv" and looks_like_corporate_actions(data):
+            return self._corporate_actions(inc, data)
+        return self._bhavcopy(inc, data)
+
+    def _bhavcopy(self, inc: _Incoming, data: bytes) -> IngestResult:
+        path, sha, now, trace = inc.path, inc.sha, inc.now, inc.trace
         name_date = date_from_filename(path.name)
         try:
             parsed = parse_bhavcopy(path.name, data)
@@ -179,6 +195,93 @@ class InboxProcessor:
             parsed.skipped_series,
             checks,
         )
+
+    def _corporate_actions(self, inc: _Incoming, data: bytes) -> IngestResult:
+        try:
+            parsed = parse_corporate_actions(data)
+        except CorporateActionsFormatError as exc:
+            return self._reject_file(
+                inc,
+                None,
+                0,
+                [RuleEvaluation(rule_id="file.format", passed=False, message=str(exc)[:300])],
+            )
+        share = len(parsed.unreadable) / parsed.total_rows if parsed.total_rows else 1.0
+        checks = [
+            RuleEvaluation(
+                rule_id="ca.has_rows",
+                passed=parsed.total_rows > 0,
+                actual=parsed.total_rows,
+                threshold=1,
+                message=f"{parsed.total_rows} corporate-action row(s)",
+            ),
+            RuleEvaluation(
+                rule_id="ca.max_unreadable_share",
+                passed=share <= CA_MAX_UNREADABLE,
+                actual=round(share, 4),
+                threshold=CA_MAX_UNREADABLE,
+                message=f"{len(parsed.unreadable)} unreadable row(s)",
+            ),
+        ]
+        if not all(c.passed for c in checks):
+            return self._reject_file(inc, None, parsed.total_rows, checks)
+        path, sha, now, trace = inc.path, inc.sha, inc.now, inc.trace
+        kinds: Counter[str] = Counter()
+        review: list[str] = []
+        for r in parsed.rows:
+            for p in classify_purpose(r.purpose):
+                kinds[p.kind.value] += 1
+                if p.kind is CAKind.REVIEW and len(review) < FINDING_SAMPLE:
+                    review.append(f"{r.symbol} {r.ex_date.isoformat()}: {p.segment}"[:200])
+        with self._db.transaction() as tx:
+            parent = self._received(tx, path.name, trace, path.stat().st_size)
+            summary = (
+                f"{len(parsed.rows)} action(s) with ex-date, {kinds.get('REVIEW', 0)} need review,"
+                f" {parsed.no_ex_date} without ex-date, {len(parsed.unreadable)} unreadable"
+            )
+            # The file row must exist first: corporate_actions references it.
+            tx.add_file(
+                FileRecord(
+                    sha,
+                    path.name,
+                    None,
+                    now,
+                    "ACCEPTED",
+                    parsed.total_rows,
+                    len(parsed.rows),
+                    len(parsed.unreadable),
+                    kinds.get("REVIEW", 0),
+                    summary,
+                    trace,
+                )
+            )
+            new = tx.add_corporate_actions(parsed.rows, sha)
+            detail = (
+                f"Corporate actions: {new} new, {len(parsed.rows) - new} already known,"
+                f" {kinds.get('REVIEW', 0)} need review, {parsed.no_ex_date} without ex-date"
+            )
+            tx.emit(
+                source=VALIDATOR,
+                type=EventType.DATA_FETCHED,
+                outcome=Outcome.OK,
+                summary=f"{detail} ({path.name})"[:500],
+                trace_id=trace,
+                parent_event_id=parent,
+                payload={
+                    "file_name": path.name,
+                    "sha256": sha,
+                    "dataset": "corporate_actions",
+                    "new_rows": new,
+                    "known_rows": len(parsed.rows) - new,
+                    "no_ex_date": parsed.no_ex_date,
+                    "kinds": dict(kinds),
+                    "review_sample": review,
+                    "unreadable_sample": parsed.unreadable[:FINDING_SAMPLE],
+                    "rule_evaluations": [c.model_dump(mode="json") for c in checks],
+                },
+            )
+        _move(path, self._paths.archive / "corporate-actions", sha)
+        return IngestResult(path.name, "ACCEPTED", None, detail)
 
     # --- outcomes ----------------------------------------------------------------
 

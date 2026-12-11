@@ -48,6 +48,10 @@ class Settings(BaseSettings):
         default=None, description="Where P1 writes database backups (default: <data_dir>/backups)"
     )
     backup_keep: int = Field(default=14, ge=2, le=365, description="Backups kept per database")
+    corporate_action_overrides_path: Path = Field(
+        default=Path("config/corporate_action_overrides.json"),
+        description="Owner-entered adjustment factors for actions held for review (ADR-0011)",
+    )
     min_free_disk_gb: float = Field(default=10.0, ge=1)
     max_swap_used_gb: float = Field(default=12.0, gt=0)
 

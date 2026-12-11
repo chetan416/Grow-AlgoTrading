@@ -6,6 +6,8 @@
 - ``daily_bars`` — accepted end-of-day bars. Append-only: a revised file for a
   date already ingested is rejected for manual review, never silently merged.
 - ``bar_findings`` — rejected and flagged rows with the rule that decided.
+- ``corporate_actions`` — NSE corporate-action rows as published (ADR-0011).
+  Append-only; overlapping downloads de-duplicate on the natural key.
 - ``heartbeats`` — latest liveness per service (mutable, one row per service;
   heartbeats are not events, so the event log does not grow every few seconds).
 - ``applied_commands`` — operator commands from ``control.db`` that P1 handled.
@@ -25,6 +27,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
+from growalgo.domain.corporate_actions import CorporateActionRow
 from growalgo.domain.marketdata import DailyBar
 from growalgo.domain.modes import TradingMode
 from growalgo.observability.events import EventEnvelope, make_event
@@ -36,7 +39,7 @@ from growalgo.storage.eventlog import (
     open_writer,
 )
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2: corporate_actions (additive; created on open)
 
 _SCHEMA = (
     EVENTS_DDL
@@ -81,6 +84,18 @@ CREATE TABLE IF NOT EXISTS bar_findings (
     message     TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS bar_findings_file ON bar_findings (file_sha256);
+CREATE TABLE IF NOT EXISTS corporate_actions (
+    symbol      TEXT NOT NULL,
+    series      TEXT NOT NULL,
+    company     TEXT NOT NULL,
+    purpose     TEXT NOT NULL,
+    face_value  REAL,
+    ex_date     TEXT NOT NULL,
+    record_date TEXT,
+    file_sha256 TEXT NOT NULL REFERENCES ingested_files (sha256),
+    PRIMARY KEY (symbol, series, ex_date, purpose)
+);
+CREATE INDEX IF NOT EXISTS corporate_actions_ex ON corporate_actions (ex_date);
 CREATE TABLE IF NOT EXISTS heartbeats (
     service_id TEXT PRIMARY KEY,
     at         TEXT NOT NULL,
@@ -95,7 +110,13 @@ CREATE TABLE IF NOT EXISTS applied_commands (
 );
 """
 )
-_APPEND_ONLY = ("ingested_files", "daily_bars", "bar_findings", "applied_commands")
+_APPEND_ONLY = (
+    "ingested_files",
+    "daily_bars",
+    "bar_findings",
+    "applied_commands",
+    "corporate_actions",
+)
 _TRIGGERS = "".join(
     f"CREATE TRIGGER IF NOT EXISTS {t}_no_update BEFORE UPDATE ON {t}"
     f" BEGIN SELECT RAISE(ABORT, '{t} is append-only'); END;"
@@ -194,6 +215,27 @@ class Tx:
             ],
         )
 
+    def add_corporate_actions(self, rows: list[CorporateActionRow], file_sha256: str) -> int:
+        """Insert rows not seen before (downloads overlap). Returns how many were new."""
+        before = self._conn.total_changes
+        self._conn.executemany(
+            "INSERT OR IGNORE INTO corporate_actions VALUES (?,?,?,?,?,?,?,?)",
+            [
+                (
+                    r.symbol,
+                    r.series,
+                    r.company,
+                    r.purpose,
+                    r.face_value,
+                    r.ex_date.isoformat(),
+                    r.record_date.isoformat() if r.record_date else None,
+                    file_sha256,
+                )
+                for r in rows
+            ],
+        )
+        return self._conn.total_changes - before
+
     def add_findings(self, findings: list[Finding], file_sha256: str) -> None:
         self._conn.executemany(
             "INSERT INTO bar_findings VALUES (?,?,?,?,?,?)",
@@ -222,8 +264,10 @@ class MarketDB:
         self._mode = mode
         self._lock = threading.Lock()
         with self._lock:
+            # Migrations so far are additive (CREATE ... IF NOT EXISTS above).
             self._conn.execute(
-                "INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?)",
+                "INSERT INTO meta (key, value) VALUES ('schema_version', ?)"
+                " ON CONFLICT (key) DO UPDATE SET value = excluded.value",
                 (str(SCHEMA_VERSION),),
             )
 
@@ -293,6 +337,34 @@ class MarketDB:
                 "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
                 (key, value),
             )
+
+
+def has_table(conn: sqlite3.Connection, name: str) -> bool:
+    """A database written by an older P1 may not have a newer table until P1 reopens it."""
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)
+    ).fetchone()
+    return row is not None
+
+
+def load_corporate_actions(conn: sqlite3.Connection) -> list[CorporateActionRow]:
+    """All stored corporate-action rows (``conn`` may be read-only)."""
+    if not has_table(conn, "corporate_actions"):
+        return []
+    return [
+        CorporateActionRow(
+            symbol=r["symbol"],
+            series=r["series"],
+            company=r["company"],
+            purpose=r["purpose"],
+            face_value=r["face_value"],
+            ex_date=date.fromisoformat(r["ex_date"]),
+            record_date=date.fromisoformat(r["record_date"]) if r["record_date"] else None,
+        )
+        for r in conn.execute(
+            "SELECT * FROM corporate_actions ORDER BY symbol, ex_date, series, purpose"
+        )
+    ]
 
 
 def _file(row: sqlite3.Row) -> FileRecord:
@@ -375,7 +447,7 @@ class MarketReader:
             date.fromisoformat(r["trade_date"])
             for r in self._rows(
                 "SELECT DISTINCT trade_date FROM ingested_files"
-                " WHERE status = 'ACCEPTED' ORDER BY trade_date"
+                " WHERE status = 'ACCEPTED' AND trade_date IS NOT NULL ORDER BY trade_date"
             )
         ]
 

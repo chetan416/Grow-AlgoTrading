@@ -55,7 +55,9 @@ def main() -> int:
     db = MarketDB(market_path, settings.mode)
     housekeeping = Housekeeping(
         db=db,
-        exporter=HistoryExporter(market_path, data_dir / "history"),
+        exporter=HistoryExporter(
+            market_path, data_dir / "history", settings.corporate_action_overrides_path
+        ),
         backup_dir=settings.resolved_backup_dir(),
         databases=[market_path, data_dir / "control.db"],
         keep=settings.backup_keep,

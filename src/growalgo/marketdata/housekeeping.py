@@ -72,19 +72,26 @@ class Housekeeping:
         self._history_dirty = False
         self._cleared("history_sync")
         if result.changed:
-            months = ", ".join(f"{m} ({n:,} bars)" for m, n in result.written)
+            parts = [f"{m} ({n:,} bars)" for m, n in result.written]
+            if result.corporate_actions is not None:
+                parts.append(f"corporate actions ({result.corporate_actions:,} resolved)")
             self._db.emit(
                 source=SOURCE,
                 type=EventType.TASK_COMPLETED,
                 outcome=Outcome.OK,
-                summary=f"History updated: {months}"[:500],
+                summary=f"History updated: {', '.join(parts)}"[:500],
                 payload={
                     "task": "history_sync",
                     "written": [{"month": m, "rows": n} for m, n in result.written],
                     "unchanged": result.unchanged,
                     "orphaned": list(result.orphaned),
+                    "corporate_actions": result.corporate_actions,
                 },
             )
+        if result.ca_error:
+            self._failed("corporate_actions", "CONFIG", result.ca_error)
+        else:
+            self._cleared("corporate_actions")
         if result.orphaned:
             self._failed(
                 "history_orphans",

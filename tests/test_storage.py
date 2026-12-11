@@ -19,7 +19,6 @@ import pytest
 from bhav_fixtures import AFTER_CLOSE, CAL, TRADE_DAY, bhav, good_rows, name_for, row
 from growalgo.domain.modes import TradingMode
 from growalgo.marketdata.housekeeping import Housekeeping
-from growalgo.marketdata.inbox import InboxPaths, InboxProcessor
 from growalgo.marketdata.service import P1Service
 from growalgo.observability.events import EventType, Outcome
 from growalgo.storage import cli
@@ -34,41 +33,13 @@ from growalgo.storage.backup import (
     verify_backup,
 )
 from growalgo.storage.eventlog import open_reader
-from growalgo.storage.history import SCHEMA, HistoryExporter, HistoryReader
+from growalgo.storage.history import SCHEMA
 from growalgo.storage.locks import p1_lock
 from growalgo.storage.market_db import MarketDB, MarketReader
+from storage_env import Env
 
 NOV_DAY = date(2026, 11, 30)  # a Monday, previous month
 NEXT_DAY = date(2026, 12, 10)
-
-
-class Env:
-    def __init__(self, tmp: Path) -> None:
-        self.data = tmp
-        self.paths = InboxPaths.under(tmp)
-        self.paths.ensure()
-        self.market = tmp / "market.db"
-        self.db = MarketDB(self.market, TradingMode.RESEARCH)
-        self.now = AFTER_CLOSE
-        self.proc = InboxProcessor(
-            self.db, self.paths, CAL, clock=lambda: self.now, wall=lambda: 4_000_000_000.0
-        )
-        self.history = tmp / "history"
-        self.exporter = HistoryExporter(self.market, self.history)
-        self.backups = tmp / "backups"
-
-    def ingest(self, d: date, extra: list[str] | None = None) -> None:
-        p = self.paths.inbox / name_for(d)
-        p.write_bytes(bhav([*good_rows(120, d), *(extra or [])]))
-        os.utime(p, (1_000_000_000, 1_000_000_000))
-        [r] = self.proc.process_all()
-        assert r.status == "ACCEPTED", r.detail
-
-    def reader(self) -> HistoryReader:
-        return HistoryReader(self.history, memory_limit_gb=0.5, temp_dir=self.data / "tmp")
-
-    def events(self) -> list:  # type: ignore[type-arg]
-        return [e for _, e in MarketReader(self.market).events_after(0)]
 
 
 @pytest.fixture
@@ -213,7 +184,7 @@ def test_backup_of_live_wal_database_includes_uncheckpointed_writes(env: Env) ->
     assert Path(f"{env.market}-wal").stat().st_size > 0  # data still in the WAL
     record = backup_database(env.market, env.backups, AFTER_CLOSE)
     assert record.tables["daily_bars"] == 120
-    assert record.schema_version == "1"
+    assert record.schema_version == "2"
     assert (record.path.stat().st_mode & 0o777) == 0o600
     assert (env.backups.stat().st_mode & 0o777) == 0o700
     assert json.loads(sidecar_path(record.path).read_text())["sha256"] == record.sha256
@@ -385,7 +356,11 @@ def test_p1_syncs_history_and_backs_up_after_accepting_a_file(env: Env) -> None:
     assert env.exporter.verify() == []
     backups = list_backups(env.backups, "market.db")
     assert len(backups) == 2 and backups[-1].tables["daily_bars"] == 120
-    [done] = [e for e in _tasks(env, "history_sync") if e.type is EventType.TASK_COMPLETED]
+    [done] = [
+        e
+        for e in _tasks(env, "history_sync")
+        if e.type is EventType.TASK_COMPLETED and e.payload["written"]
+    ]
     assert "2026-12 (120 bars)" in done.summary
 
 

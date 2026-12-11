@@ -4,6 +4,7 @@
 single writer) projects ``daily_bars`` into one Parquet file per month::
 
     data/history/daily_bars/year=2026/month=12/bars.parquet
+    data/history/corporate_actions.parquet   (resolved actions, ADR-0011)
     data/history/manifest.json
 
 A month is rewritten only when its *fingerprint* (export format + each source
@@ -31,7 +32,9 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from growalgo.domain.corporate_actions import RULES_VERSION, OverrideFile, resolve
 from growalgo.storage.eventlog import open_reader
+from growalgo.storage.market_db import has_table, load_corporate_actions
 
 EXPORT_FORMAT = 1
 DATASET = "daily_bars"
@@ -58,6 +61,30 @@ SCHEMA = pa.schema(
     ]
 )
 _COLUMNS = ", ".join(SCHEMA.names)
+CA_FILE = "corporate_actions.parquet"
+CA_SCHEMA = pa.schema(
+    [
+        ("symbol", pa.string()),
+        ("ex_date", pa.date32()),
+        ("kind", pa.string()),
+        ("status", pa.string()),
+        ("price_factor", pa.float64()),
+        ("dividend_inr", pa.float64()),
+        ("purpose", pa.string()),
+        ("source", pa.string()),
+        ("note", pa.string()),
+    ]
+)
+_ADJ = ("open", "high", "low", "close", "prev_close")
+ADJUSTED_SCHEMA = pa.schema(
+    [
+        *SCHEMA,
+        *((f"adj_{c}", pa.float64()) for c in _ADJ),
+        ("adj_volume", pa.float64()),
+        ("adj_factor", pa.float64()),
+        ("ca_review", pa.bool_()),
+    ]
+)
 _PARTITION = re.compile(r"year=(\d{4})/month=(\d{2})/" + re.escape(FILE_NAME) + "$")
 
 _MONTH_SQL = """
@@ -112,19 +139,66 @@ class SyncResult:
     written: list[tuple[str, int]] = field(default_factory=list)  # (YYYY-MM, rows)
     unchanged: int = 0
     orphaned: list[str] = field(default_factory=list)  # YYYY-MM on disk, not in market.db
+    corporate_actions: int | None = None  # resolved actions written; None = unchanged
+    ca_error: str | None = None  # overrides file invalid: previous export kept
 
     @property
     def changed(self) -> bool:
-        return bool(self.written)
+        return bool(self.written) or self.corporate_actions is not None
 
 
 class HistoryExporter:
     """Projects ``market.db`` into monthly Parquet. Only P1 (holder of p1.lock) runs ``sync``."""
 
-    def __init__(self, market_db: Path, history_dir: Path) -> None:
+    def __init__(self, market_db: Path, history_dir: Path, overrides: Path | None = None) -> None:
         self._market_db = market_db
         self._root = history_dir
         self._dataset = history_dir / DATASET
+        self._overrides = overrides
+
+    # --- corporate actions -------------------------------------------------------------
+
+    def _override_bytes(self) -> bytes:
+        if self._overrides is None or not self._overrides.exists():
+            return b""
+        return self._overrides.read_bytes()
+
+    def _ca_fingerprint(self, conn: sqlite3.Connection) -> str:
+        h = hashlib.sha256(f"{EXPORT_FORMAT}|rules{RULES_VERSION}|".encode())
+        rows = (
+            conn.execute(
+                "SELECT symbol, series, ex_date, purpose FROM corporate_actions"
+                " ORDER BY symbol, series, ex_date, purpose"
+            )
+            if has_table(conn, "corporate_actions")
+            else []
+        )
+        for r in rows:
+            h.update("\x1f".join(r).encode() + b"\x1e")
+        h.update(b"|overrides|" + self._override_bytes())
+        return h.hexdigest()
+
+    def _ca_table(self, conn: sqlite3.Connection) -> pa.Table:
+        raw = self._override_bytes()
+        overrides = OverrideFile.model_validate_json(raw).overrides if raw.strip() else []
+        actions = resolve(load_corporate_actions(conn), overrides)
+        return pa.Table.from_pylist(
+            [
+                {
+                    "symbol": a.symbol,
+                    "ex_date": a.ex_date,
+                    "kind": a.kind.value,
+                    "status": a.status.value,
+                    "price_factor": a.price_factor,
+                    "dividend_inr": a.dividend_inr,
+                    "purpose": a.purpose,
+                    "source": a.source,
+                    "note": a.note,
+                }
+                for a in actions
+            ],
+            schema=CA_SCHEMA,
+        )
 
     # --- source side --------------------------------------------------------------
 
@@ -188,7 +262,11 @@ class HistoryExporter:
         path = self._path(month)
         for d in (self._root, self._dataset, path.parent.parent, path.parent):
             d.mkdir(exist_ok=True, mode=0o700)  # owner-only, like the rest of data/
-        tmp = path.with_name(f".{FILE_NAME}.tmp")
+        return self._write_parquet(table, path)
+
+    @staticmethod
+    def _write_parquet(table: pa.Table, path: Path) -> str:
+        tmp = path.with_name(f".{path.name}.tmp")
         pq.write_table(table, tmp, compression="zstd")
         tmp.chmod(0o600)
         with tmp.open("rb+") as f:
@@ -206,8 +284,9 @@ class HistoryExporter:
             source = self._source_fingerprints(conn)
             manifest = self.manifest()
             parts: dict[str, Any] = manifest.get("partitions", {})
+            ca_entry: dict[str, Any] | None = manifest.get("corporate_actions")
             if manifest.get("format") != EXPORT_FORMAT:
-                parts = {}
+                parts, ca_entry = {}, None
             written: list[tuple[str, int]] = []
             unchanged = 0
             for month, (fingerprint, rows) in sorted(source.items()):
@@ -233,15 +312,47 @@ class HistoryExporter:
                     "written_at": (now or datetime.now(UTC)).isoformat(),
                 }
                 written.append((key, rows))
+            ca_written, ca_error, ca_entry = self._sync_corporate_actions(conn, ca_entry, now)
         finally:
             conn.close()
-        if written or manifest.get("format") != EXPORT_FORMAT:
+        if written or ca_written is not None or manifest.get("format") != EXPORT_FORMAT:
             self._root.mkdir(parents=True, exist_ok=True, mode=0o700)
-            body = {"format": EXPORT_FORMAT, "partitions": dict(sorted(parts.items()))}
+            body: dict[str, Any] = {
+                "format": EXPORT_FORMAT,
+                "partitions": dict(sorted(parts.items())),
+            }
+            if ca_entry is not None:
+                body["corporate_actions"] = ca_entry
             atomic_write_bytes(self._root / MANIFEST, json.dumps(body, indent=2).encode())
             (self._root / MANIFEST).chmod(0o600)
         orphaned = sorted(_month_key(m) for m in self._disk_months() - set(source))
-        return SyncResult(written, unchanged, orphaned)
+        return SyncResult(written, unchanged, orphaned, ca_written, ca_error)
+
+    def _sync_corporate_actions(
+        self, conn: sqlite3.Connection, entry: dict[str, Any] | None, now: datetime | None
+    ) -> tuple[int | None, str | None, dict[str, Any] | None]:
+        fingerprint = self._ca_fingerprint(conn)
+        path = self._root / CA_FILE
+        if (
+            entry is not None
+            and entry.get("fingerprint") == fingerprint
+            and path.exists()
+            and entry.get("file_sha256") == _sha256_file(path)
+        ):
+            return None, None, entry
+        try:
+            table = self._ca_table(conn)
+        except ValueError as exc:  # invalid overrides file: keep the previous export
+            return None, f"corporate_action_overrides.json is invalid: {exc}"[:900], entry
+        self._root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        file_sha = self._write_parquet(table, path)
+        new_entry = {
+            "fingerprint": fingerprint,
+            "rows": table.num_rows,
+            "file_sha256": file_sha,
+            "written_at": (now or datetime.now(UTC)).isoformat(),
+        }
+        return table.num_rows, None, new_entry
 
     def verify(self) -> list[str]:
         """Every problem found; empty means Parquet matches ``market.db`` exactly."""
@@ -251,9 +362,19 @@ class HistoryExporter:
         conn = open_reader(self._market_db)
         try:
             source = self._source_fingerprints(conn)
+            ca_fingerprint = self._ca_fingerprint(conn)
         finally:
             conn.close()
-        parts = self.manifest().get("partitions", {})
+        manifest = self.manifest()
+        ca = manifest.get("corporate_actions")
+        ca_path = self._root / CA_FILE
+        if ca is None or not ca_path.exists():
+            problems.append("corporate actions: not exported yet")
+        elif ca["fingerprint"] != ca_fingerprint:
+            problems.append("corporate actions: stale (new rows or overrides changed)")
+        elif ca["file_sha256"] != _sha256_file(ca_path):
+            problems.append("corporate actions: file does not match manifest checksum")
+        parts = manifest.get("partitions", {})
         for month, (fingerprint, rows) in sorted(source.items()):
             key = _month_key(month)
             entry = parts.get(key)
@@ -279,6 +400,17 @@ class HistoryExporter:
         return problems
 
 
+@dataclass(frozen=True, slots=True)
+class CorporateActionChecks:
+    review: list[dict[str, Any]]  # actions held for the owner
+    mismatches: list[dict[str, Any]]  # factor does not explain the ex-date gap
+    unexplained: list[dict[str, Any]]  # price jumps with no corporate action that day
+
+    @property
+    def clean(self) -> bool:
+        return not (self.review or self.mismatches)
+
+
 class HistoryReader:
     """Read-only DuckDB view of the Parquet history, under a fixed memory cap."""
 
@@ -292,6 +424,7 @@ class HistoryReader:
     ) -> None:
         self._glob = str(history_dir / DATASET / "**" / "*.parquet")
         self._dataset = history_dir / DATASET
+        self._ca_path = history_dir / CA_FILE
         config: dict[str, Any] = {"memory_limit": f"{memory_limit_gb}GB", "threads": threads}
         if temp_dir is not None:
             temp_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -332,6 +465,124 @@ class HistoryReader:
             },
         )
         return rel.to_arrow_table().cast(SCHEMA)
+
+    def _ca(self, params: dict[str, Any]) -> str:
+        """SQL source for resolved corporate actions (empty if never exported)."""
+        if self._ca_path.exists():
+            params["ca"] = str(self._ca_path)
+            return "read_parquet($ca)"
+        return (
+            "(SELECT NULL::VARCHAR AS symbol, NULL::DATE AS ex_date, NULL::VARCHAR AS kind,"
+            " NULL::VARCHAR AS status, NULL::DOUBLE AS price_factor,"
+            " NULL::DOUBLE AS dividend_inr, NULL::VARCHAR AS purpose,"
+            " NULL::VARCHAR AS source, NULL::VARCHAR AS note WHERE false)"
+        )
+
+    def adjusted_bars(
+        self,
+        start: date,
+        end: date,
+        *,
+        symbols: Sequence[str] | None = None,
+        series: Sequence[str] = ("EQ", "BE"),
+        as_of: date | None = None,
+    ) -> pa.Table:
+        """Bars back-adjusted for splits, bonuses and consolidations (ADR-0011).
+
+        ``adj_*`` prices = raw x product of APPLIED factors with
+        ``trade_date < ex_date <= as_of`` (default ``end``); ``adj_volume`` = raw / that
+        product. Returns are correct at every date; *price levels* before an ex-date
+        are not what traders saw, so price-level rules must use the raw columns.
+        ``ca_review`` marks every bar of a symbol whose range spans an action held
+        for owner review: exclude those bars.
+        """
+        if start > end:
+            raise ValueError("start must not be after end")
+        if not self._has_files():
+            return ADJUSTED_SCHEMA.empty_table()
+        params: dict[str, Any] = {
+            "glob": self._glob,
+            "y0": start.year,
+            "y1": end.year,
+            "start": start,
+            "end": end,
+            "as_of": as_of or end,
+            "series": list(series),
+            "symbols": list(symbols) if symbols is not None else None,
+        }
+        ca = self._ca(params)
+        adj = ", ".join(f"b.{c} * COALESCE(f.factor, 1.0) AS adj_{c}" for c in _ADJ)
+        sql = f"""
+            WITH ca AS (SELECT symbol, ex_date, status, price_factor FROM {ca}
+                        WHERE ex_date <= $as_of),
+            b AS (SELECT {_COLUMNS} FROM read_parquet($glob, hive_partitioning = true)
+                  WHERE year BETWEEN $y0 AND $y1 AND trade_date BETWEEN $start AND $end
+                    AND list_contains($series, series)
+                    AND ($symbols IS NULL OR list_contains($symbols, symbol))),
+            f AS (SELECT b.symbol, b.trade_date, exp(sum(ln(ca.price_factor))) AS factor
+                  FROM (SELECT DISTINCT symbol, trade_date FROM b) b
+                  JOIN ca ON ca.symbol = b.symbol AND ca.status = 'APPLIED'
+                         AND ca.ex_date > b.trade_date
+                  GROUP BY b.symbol, b.trade_date),
+            r AS (SELECT DISTINCT symbol FROM ca
+                  WHERE status = 'REVIEW' AND ex_date > $start AND ex_date <= $end)
+            SELECT b.*, {adj},
+                   b.volume / COALESCE(f.factor, 1.0) AS adj_volume,
+                   COALESCE(f.factor, 1.0) AS adj_factor,
+                   r.symbol IS NOT NULL AS ca_review
+            FROM b
+            LEFT JOIN f ON f.symbol = b.symbol AND f.trade_date = b.trade_date
+            LEFT JOIN r ON r.symbol = b.symbol
+            ORDER BY b.trade_date, b.symbol, b.series
+        """  # noqa: S608 - only constants are interpolated; values are bound parameters
+        return self._conn.sql(sql, params=params).to_arrow_table().cast(ADJUSTED_SCHEMA)
+
+    def corporate_action_checks(self, tolerance: float = 0.25) -> CorporateActionChecks:
+        """Review queue, factor mismatches and unexplained price jumps (ADR-0011 §4)."""
+        params: dict[str, Any] = {}
+        ca = self._ca(params)
+        review = self._dicts(
+            f"SELECT symbol, ex_date, purpose, note FROM {ca}"  # noqa: S608
+            " WHERE status = 'REVIEW' ORDER BY ex_date, symbol",
+            params,
+        )
+        if not self._has_files():
+            return CorporateActionChecks(review, [], [])
+        params = {"glob": self._glob, "tol": tolerance}
+        ca = self._ca(params)
+        mismatches = self._dicts(
+            f"""
+            WITH f AS (SELECT symbol, ex_date, exp(sum(ln(price_factor))) AS factor FROM {ca}
+                       WHERE status = 'APPLIED' GROUP BY symbol, ex_date)
+            SELECT b.symbol, b.trade_date AS ex_date, f.factor, b.prev_close, b.open,
+                   b.open / (b.prev_close * f.factor) - 1 AS gap
+            FROM read_parquet($glob, hive_partitioning = true) b
+            JOIN f ON f.symbol = b.symbol AND f.ex_date = b.trade_date
+            WHERE b.prev_close > 0 AND abs(b.open / (b.prev_close * f.factor) - 1) > $tol
+            ORDER BY b.trade_date, b.symbol
+            """,  # noqa: S608
+            params,
+        )
+        params = {"glob": self._glob}
+        ca = self._ca(params)
+        unexplained = self._dicts(
+            f"""
+            SELECT b.symbol, b.series, b.trade_date, b.prev_close, b.close,
+                   b.close / b.prev_close - 1 AS move
+            FROM read_parquet($glob, hive_partitioning = true) b
+            WHERE list_contains(string_split(COALESCE(b.flags, ''), ','), 'bar.price_jump')
+              AND NOT EXISTS (SELECT 1 FROM {ca} ca WHERE ca.symbol = b.symbol
+                              AND ca.ex_date = b.trade_date
+                              AND ca.status IN ('APPLIED', 'REVIEW'))
+            ORDER BY b.trade_date, b.symbol
+            """,  # noqa: S608
+            params,
+        )
+        return CorporateActionChecks(review, mismatches, unexplained)
+
+    def _dicts(self, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = self._conn.sql(sql, params=params).to_arrow_table().to_pylist()
+        return rows
 
     def trading_dates(self) -> list[date]:
         if not self._has_files():

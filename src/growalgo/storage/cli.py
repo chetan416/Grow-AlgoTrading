@@ -4,6 +4,7 @@ Read-only (safe while P1 runs):
     status          history coverage and latest backups
     verify          history matches market.db; latest backup of each database restores
     query           print bars for a symbol and date range (DuckDB, memory-capped)
+    corporate-actions  review queue, factor mismatches, unexplained price jumps
 
 Writing (need data/p1.lock, so P1 must be stopped; P1 does the first two itself):
     sync-history    rebuild changed Parquet months from market.db
@@ -32,6 +33,7 @@ from growalgo.storage.history import HistoryExporter, HistoryReader
 from growalgo.storage.locks import p1_lock
 
 DATABASES = ("market.db", "control.db")
+OVERRIDES_HINT = "config/corporate_action_overrides.json"
 
 
 def _say(text: str = "") -> None:
@@ -44,7 +46,9 @@ class _Ctx:
         self.settings = settings
         self.history_dir = data_dir / "history"
         self.backup_dir = settings.backup_dir or data_dir / "backups"  # data_dir may be overridden
-        self.exporter = HistoryExporter(data_dir / "market.db", self.history_dir)
+        self.exporter = HistoryExporter(
+            data_dir / "market.db", self.history_dir, settings.corporate_action_overrides_path
+        )
 
     def reader(self) -> HistoryReader:
         return HistoryReader(
@@ -95,17 +99,46 @@ def _verify(ctx: _Ctx, all_backups: bool) -> int:
 def _query(ctx: _Ctx, symbol: str, start: date, end: date, limit: int) -> int:
     reader = ctx.reader()
     try:
-        table = reader.bars(start, end, symbols=[symbol.upper()])
+        table = reader.adjusted_bars(start, end, symbols=[symbol.upper()])
     finally:
         reader.close()
-    _say(f"{table.num_rows} bar(s) for {symbol.upper()} {start}..{end}")
+    _say(f"{table.num_rows} bar(s) for {symbol.upper()} {start}..{end} (raw close / adjusted)")
     for row in table.slice(0, limit).to_pylist():
-        flags = f"  flags={row['flags']}" if row["flags"] else ""
+        notes = [f"flags={row['flags']}"] if row["flags"] else []
+        if row["adj_factor"] != 1.0:
+            notes.append(f"adj x{row['adj_factor']:.4g}")
+        if row["ca_review"]:
+            notes.append("CA REVIEW: exclude")
         _say(
             f"{row['trade_date']} {row['series']} O {row['open']} H {row['high']}"
-            f" L {row['low']} C {row['close']} V {row['volume']}{flags}"
+            f" L {row['low']} C {row['close']} / {row['adj_close']:.2f}"
+            f" V {row['volume']}  {' '.join(notes)}".rstrip()
         )
     return 0
+
+
+def _corporate_actions(ctx: _Ctx) -> int:
+    reader = ctx.reader()
+    try:
+        checks = reader.corporate_action_checks()
+    finally:
+        reader.close()
+    _say(f"Held for review ({len(checks.review)}): resolve in {OVERRIDES_HINT}")
+    for r in checks.review:
+        _say(f"  {r['ex_date']} {r['symbol']}: {r['purpose']}")
+    _say(f"Factor mismatches ({len(checks.mismatches)}): factor does not explain the ex-date gap")
+    for r in checks.mismatches:
+        _say(
+            f"  {r['ex_date']} {r['symbol']}: prev close {r['prev_close']} x {r['factor']:.4g}"
+            f" vs open {r['open']} ({r['gap']:+.1%})"
+        )
+    _say(f"Unexplained price jumps ({len(checks.unexplained)}): no corporate action that day")
+    for r in checks.unexplained:
+        _say(
+            f"  {r['trade_date']} {r['symbol']} {r['series']}: {r['prev_close']} -> {r['close']}"
+            f" ({r['move']:+.1%}); a real move, or a missing corporate-actions download"
+        )
+    return 0 if checks.clean else 1
 
 
 def _locked(ctx: _Ctx, action: str) -> int:
@@ -167,6 +200,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one return pe
     q.add_argument("--start", type=date.fromisoformat, default=date(2000, 1, 1))
     q.add_argument("--end", type=date.fromisoformat, default=date(2100, 1, 1))
     q.add_argument("--limit", type=int, default=30)
+    sub.add_parser("corporate-actions")
     sub.add_parser("sync-history")
     sub.add_parser("backup")
     r = sub.add_parser("restore")
@@ -183,6 +217,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911 - one return pe
                 return _verify(ctx, args.all_backups)
             case "query":
                 return _query(ctx, args.symbol, args.start, args.end, args.limit)
+            case "corporate-actions":
+                return _corporate_actions(ctx)
             case "sync-history" | "backup":
                 return _locked(ctx, args.cmd)
             case "restore":
