@@ -1,6 +1,6 @@
 # M8 — Backtesting and validation engine
 
-> **Status:** Engine implemented on synthetic data, **owner review pending** · **Branch:** `feature/trading-engine` · **Plan:** [M8_PLAN.md](M8_PLAN.md) (approved 2026-12-22, D1–D5)
+> **Status:** Engine implemented on synthetic data. **Owner: "proceed" (2026-12-23)**, taken as acceptance of the engine; the owner items in §7 remain open · **Branch:** `feature/trading-engine` · **Plan:** [M8_PLAN.md](M8_PLAN.md) (approved 2026-12-22, D1–D5)
 > **Not done, by design:** no verdict on TF-1 or VB-1. That needs years of survivorship-free history (the data decision), and the cost rates confirmed from a contract note (D3).
 
 ## 1. Objective
