@@ -160,7 +160,7 @@ def test_total_positions_count_pending_entries() -> None:
     pending = (PendingEntry("p1", "BBB", "vb1", 1_000.0),)
     assert "positions.total" not in failed(run(c=ctx(holdings=holdings)))
     assert "positions.total" not in failed(run(c=ctx(holdings=holdings, pending_entries=pending)))
-    two = pending + (PendingEntry("p2", "CCC", "vb1", 1_000.0),)
+    two = (*pending, PendingEntry("p2", "CCC", "vb1", 1_000.0))
     assert "positions.total" in failed(run(c=ctx(holdings=holdings, pending_entries=two)))
 
 
@@ -365,7 +365,7 @@ def test_entry_must_name_its_exit(change: dict[str, Any]) -> None:
         {"equity": 0.0},
         {"cash": float("nan")},
         {"peak_equity": 900_000.0},
-        {"now": datetime(2026, 12, 23, 9, 15)},  # naive
+        {"now": datetime(2026, 12, 23, 9, 15)},  # noqa: DTZ001 - naive on purpose
     ],
 )
 def test_bad_context_is_rejected_by_name(change: dict[str, Any]) -> None:
