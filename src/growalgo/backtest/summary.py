@@ -61,7 +61,7 @@ class RunSummary:
     turnover: float
     exposure_time: float
     exposure_avg: float
-    ruin: RuinEstimate | None  # None when the run is shorter than one bootstrap block
+    ruin: RuinEstimate | None  # None if shorter than one bootstrap block or ruin_paths=0
     strategies: dict[str, StrategySummary]
     correlations: dict[str, float | None]  # "a|b" -> correlation of daily P&L
     open_positions: int
@@ -85,7 +85,7 @@ def summarize(
     block = 20
     ruin = (
         ruin_bootstrap(returns(net_eq), paths=ruin_paths, block=block, seed=ruin_seed)
-        if len(net_eq) > block
+        if len(net_eq) > block and ruin_paths > 0
         else None
     )
     per = {sid: _strategy(result, sid) for sid in result.strategy_pnl}

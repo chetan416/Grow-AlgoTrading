@@ -115,6 +115,14 @@ For the combined run, add:
 | Gates | DSR ≥ 0.95, PBO ≤ 0.25, WFE ≥ 0.5, positive net expectancy on holdout, survives 1.5× costs |
 | Known biases reported in every report | no point-in-time surveillance lists (ADR-0013 P6); `ca_review` range flag (M7 K1); data-vendor coverage gaps |
 
+**As built (step 5).**
+
+- DSR: per-period Sharpe, raw kurtosis (C-08). Reproduces the published worked example (Bailey and López de Prado 2014; López de Prado's 2015 Nomura slides): SR0 = 0.1132 and DSR = 0.9004 for N = 100, DSR = 0.9505 for N = 46. N is the registry's count of discovery trials for the strategy across **all versions**. Grid trials are correlated, so this overstates the number of independent trials: conservative.
+- PBO: CSCV with 16 blocks and the per-period Sharpe as the performance measure; a tie at the out-of-sample median counts as overfit. **No published numeric PBO example was found to reproduce**; it is tested on constructed cases with known answers (winner always loses → 1, winner always wins → 0, pure noise → about 0.5, one genuine edge → about 0).
+- Walk-forward: anchored (expanding) training windows from the start of discovery; the walk-forward segment is cut into equal test windows (3 by default). The best trial on each training window by net Sharpe is run alone on the next test window. WFE = mean annualised out-of-sample return / mean annualised in-sample return; undefined when the in-sample return is not positive (which fails the gate).
+- Holdout lock: one claim per evaluation set (`tf1@1.0.0`, `vb1@1.0.0`, `tf1@1.0.0+vb1@1.0.0`), written **before** the run and permanent (triggers). A new version may claim again; its trial count keeps every earlier version.
+- The registry lives in `storage/experiments.py` (persistence is an adapter); the backtest code records through the `TrialSink` interface, so the dependency rules hold.
+
 ### 3.5 Trial registry
 
 An append-only SQLite file `data/experiments.db`, written only by the batch process. Each row holds:
