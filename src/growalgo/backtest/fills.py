@@ -75,7 +75,9 @@ class SimFill:
 class FillRules:
     max_participation: float = 0.01
     min_notional_inr: float = 50_000.0
-    cost_stress: float = 1.0  # 1.5 for the stress run
+    # 1.5 for the stress run: multiplies slippage here and every explicit charge in
+    # the portfolio (engine passes it on), so a stress run is stressed on both.
+    cost_stress: float = 1.0
 
     def __post_init__(self) -> None:
         if not 0 < self.max_participation <= 1 or self.cost_stress < 1:

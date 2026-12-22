@@ -79,6 +79,7 @@ class TradeRecord:
 class SimPortfolio:
     cash: float
     schedule: CostSchedule
+    cost_multiplier: float = 1.0  # > 1 only in cost-stress runs
     positions: dict[str, SimPosition] = field(default_factory=dict)
     trades: list[TradeRecord] = field(default_factory=list)
     costs_paid: float = 0.0
@@ -88,6 +89,8 @@ class SimPortfolio:
     def __post_init__(self) -> None:
         if not self.cash > 0:
             raise ValueError("starting cash must be positive (no capital is assumed)")
+        if self.cost_multiplier < 1:
+            raise ValueError("cost_multiplier must be >= 1")
 
     def _costs(self, fill: SimFill, notional: float, dp: bool = True) -> CostBreakdown:
         day = fill.session.astype("datetime64[D]").item()
@@ -99,7 +102,7 @@ class SimPortfolio:
             return
         o = fill.order
         notional = fill.quantity * fill.price
-        c = self._costs(fill, notional).total
+        c = self._costs(fill, notional).total * self.cost_multiplier
         self.costs_paid += c
         if o.side is Side.BUY:
             if o.symbol in self.positions:

@@ -123,6 +123,8 @@ For the combined run, add:
 - Holdout lock: one claim per evaluation set (`tf1@1.0.0`, `vb1@1.0.0`, `tf1@1.0.0+vb1@1.0.0`), written **before** the run and permanent (triggers). A new version may claim again; its trial count keeps every earlier version.
 - The registry lives in `storage/experiments.py` (persistence is an adapter); the backtest code records through the `TrialSink` interface, so the dependency rules hold.
 
+**As built (step 6).** `backtest/gates.py` runs the protocol for one evaluation and renders a Markdown report. The holdout is spent only when the caller passes `spend_holdout=True`, and only after DSR, PBO, WFE and the cost stress pass; holdout parameters are re-selected on discovery plus walk-forward. The cost stress multiplies slippage **and** every explicit charge by 1.5 on the walk-forward test windows. Verdict: FAIL if any gate fails, PASS only if all five pass, otherwise INCOMPLETE. Benchmarks are reported on the last segment run and are not gates.
+
 ### 3.5 Trial registry
 
 An append-only SQLite file `data/experiments.db`, written only by the batch process. Each row holds:

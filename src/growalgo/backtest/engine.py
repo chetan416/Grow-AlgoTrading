@@ -116,7 +116,9 @@ class _Run:
         if not 0 <= config.first_row <= self.last < len(md.dates):
             raise ValueError("first_row and last_row must lie inside the panel")
         self.md, self.strategies, self.schedule, self.config = md, strategies, schedule, config
-        self.pf = SimPortfolio(config.initial_cash, schedule)
+        self.pf = SimPortfolio(
+            config.initial_cash, schedule, cost_multiplier=config.fill_rules.cost_stress
+        )
         self.entries: list[SimOrder] = []
         self.exits: dict[str, SimOrder] = {}
         self.decisions: list[AllocationDecision] = []

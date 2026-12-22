@@ -45,6 +45,10 @@ class Trial:
 
 @dataclass(frozen=True)
 class TrialRun:
+    """A recorded run. Unless kept on request (the holdout), ``result.decisions``
+    and ``result.fills`` are emptied after summarising; their counts are in
+    ``summary``."""
+
     trial: Trial
     segment: Segment
     result: BacktestResult
@@ -72,6 +76,7 @@ def _run(  # noqa: PLR0913 - one registered run
     config: BacktestConfig,
     recorder: Recorder | None,
     kind: str,
+    keep_detail: bool = False,
 ) -> TrialRun:
     cfg = replace(config, first_row=segment.first_row, last_row=segment.last_row)
     result = run_backtest(md, strategies, schedule, cfg)
@@ -87,6 +92,11 @@ def _run(  # noqa: PLR0913 - one registered run
             metrics=summary,
             note=f"{trial.label} on {segment.name}",
         )
+    if not keep_detail:
+        # The allocator log (one record per candidate per day, ~10^5 per run) and
+        # the fill log are summarised above; a protocol holds dozens of runs, so
+        # keeping them would cost GBs at full scale. Trades and equity stay.
+        result = replace(result, decisions=[], fills=[])
     return TrialRun(trial, segment, result, summary, trial_id)
 
 
@@ -161,19 +171,36 @@ def walk_forward(  # noqa: PLR0913
     n_folds: int = 3,
 ) -> WalkForward:
     """Anchored walk-forward: on each fold choose the best trial on the training
-    window, then run that trial alone on the next test window."""
-    built = [(t, t.build(md)) for t in trials]
+    window, then run that trial alone on the next test window.
+
+    Memory: each trial's strategies (and their features, up to ~1 GB at 10 years x
+    3,000 stocks) are built once, run on every training window, and released
+    before the next trial is built. Only the chosen trials are rebuilt for the
+    test windows. Every training run is recorded before any choice is made."""
+    windows = walk_forward_folds(train_start, segment, n_folds)
+    training: list[list[TrialRun]] = [[] for _ in windows]
+    for t in trials:
+        strategies = t.build(md)
+        for k, (train, _) in enumerate(windows):
+            training[k].append(
+                _run(
+                    md,
+                    strategies,
+                    t,
+                    train,
+                    schedule=schedule,
+                    config=config,
+                    recorder=recorder,
+                    kind=WF,
+                )
+            )
+        del strategies
     folds = []
-    for train, test in walk_forward_folds(train_start, segment, n_folds):
-        runs = [
-            _run(md, s, t, train, schedule=schedule, config=config, recorder=recorder, kind=WF)
-            for t, s in built
-        ]
+    for (train, test), runs in zip(windows, training, strict=True):
         best = max(runs, key=_score)
-        strategies = next(s for t, s in built if t is best.trial)
         oos = _run(
             md,
-            strategies,
+            best.trial.build(md),
             best.trial,
             test,
             schedule=schedule,
@@ -219,4 +246,5 @@ def run_holdout(  # noqa: PLR0913
         config=config,
         recorder=recorder,
         kind="holdout",
+        keep_detail=True,
     )
