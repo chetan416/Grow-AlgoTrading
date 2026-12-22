@@ -1,4 +1,5 @@
-"""Vectorised screen and event-driven simulator sharing live domain code.
+"""Event-driven daily backtest engine sharing the live strategy and allocation code.
 
-Layer 2. Delivered in M8. See docs/architecture/SYSTEM_ARCHITECTURE.md §2.
+Layer 2. Delivered in M8 (M8_PLAN.md; decision D1: one engine, no separate
+vectorised screen). ``costs``: dated per-leg transaction costs.
 """

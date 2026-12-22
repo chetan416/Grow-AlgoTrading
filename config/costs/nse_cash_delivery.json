@@ -1,0 +1,29 @@
+{
+  "schedule": "nse_cash_delivery",
+  "broker": "groww",
+  "note": "Per-leg charges for NSE cash-segment delivery (CNC) orders. Rates are in force from effective_from until the next period. Add earlier periods (with sources) before backtesting dates before the first one: the model refuses to guess.",
+  "periods": [
+    {
+      "effective_from": "2026-03-01",
+      "brokerage_pct": 0.001,
+      "brokerage_cap_inr": 20.0,
+      "brokerage_min_inr": 5.0,
+      "stt_buy_pct": 0.001,
+      "stt_sell_pct": 0.001,
+      "exchange_per_crore_inr": 307.0,
+      "sebi_per_crore_inr": 10.0,
+      "stamp_buy_pct": 0.00015,
+      "gst_pct": 0.18,
+      "dp_per_sell_inr": 20.0,
+      "status": {
+        "brokerage": "UNVERIFIED: Groww pricing page says Rs 20 or 0.1 % (lower), min Rs 5; third-party sources differ. Confirm from a contract note (M8 D3)",
+        "stt": "UNVERIFIED: Groww help centre (0.1 % buy and sell); re-check against the Finance Act",
+        "exchange": "VERIFIED: NSE circular, Rs 307 per crore per side incl. IPFT, from 2026-03-01",
+        "sebi": "UNVERIFIED: broker table (Rs 10 per crore)",
+        "stamp": "UNVERIFIED: 0.015 % on delivery buys, not checked in this pass",
+        "gst": "UNVERIFIED: Groww help centre (18 % on brokerage, exchange, SEBI and DP charges)",
+        "dp": "UNVERIFIED: amount per company per sell day; confirm from a contract note"
+      }
+    }
+  ]
+}
