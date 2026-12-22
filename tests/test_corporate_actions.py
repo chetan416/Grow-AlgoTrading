@@ -11,6 +11,7 @@ import sqlite3
 from datetime import date
 from pathlib import Path
 
+import numpy as np
 import pytest
 from pydantic import ValidationError
 
@@ -30,6 +31,7 @@ from growalgo.marketdata.corporate_actions import (
 )
 from growalgo.storage.history import HistoryExporter
 from growalgo.storage.market_db import MarketReader
+from growalgo.storage.panels import load_market_data
 from storage_env import Env
 
 EX_DAY = date(2026, 12, 10)
@@ -271,6 +273,20 @@ def test_bonus_is_back_adjusted_and_returns_are_preserved(env: Env) -> None:
         assert checks.clean and checks.unexplained == []
     finally:
         reader.close()
+
+
+def test_strategy_panel_loads_raw_and_adjusted_eq_bars(env: Env) -> None:
+    _two_days(env, [ca_line("KAP", "Bonus 4:1")])
+    env.exporter.sync()
+    reader = env.reader()
+    try:
+        md = load_market_data(reader, TRADE_DAY, EX_DAY)
+    finally:
+        reader.close()
+    j = md.symbol_index("KAP")
+    assert list(md.dates) == [np.datetime64(TRADE_DAY), np.datetime64(EX_DAY)]
+    assert md.close[0, j] == 691.9 and md.adj_close[0, j] == pytest.approx(691.9 * 0.2)
+    assert md.turnover[0, j] > 0 and not md.ca_review[:, j].any()
 
 
 def test_missing_corporate_action_shows_as_unexplained_jump(env: Env) -> None:

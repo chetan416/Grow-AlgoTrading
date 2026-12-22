@@ -184,7 +184,7 @@ def test_backup_of_live_wal_database_includes_uncheckpointed_writes(env: Env) ->
     assert Path(f"{env.market}-wal").stat().st_size > 0  # data still in the WAL
     record = backup_database(env.market, env.backups, AFTER_CLOSE)
     assert record.tables["daily_bars"] == 120
-    assert record.schema_version == "2"
+    assert record.schema_version == "3"
     assert (record.path.stat().st_mode & 0o777) == 0o600
     assert (env.backups.stat().st_mode & 0o777) == 0o700
     assert json.loads(sidecar_path(record.path).read_text())["sha256"] == record.sha256

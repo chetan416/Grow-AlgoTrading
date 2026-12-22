@@ -4,6 +4,7 @@ warm-up, NaN gaps, reference values, panel shape and speed (ADR-0011 §5)."""
 from __future__ import annotations
 
 import time
+import tracemalloc
 
 import numpy as np
 import pandas as pd
@@ -84,7 +85,7 @@ def test_matrix_equals_column_by_column(name: str) -> None:
 
 @pytest.mark.parametrize("name", ALL)
 def test_warmup_matches_spec_lookback(name: str) -> None:
-    bars = _ohlcv(np.random.default_rng(3), 100)
+    bars = _ohlcv(np.random.default_rng(3), 300)
     out = _compute(name, bars)
     need = FEATURES[name].rows_needed()
     assert np.isnan(out[: need - 1]).all()
@@ -189,3 +190,33 @@ def test_full_universe_ten_years_fits_budget(name: str, budget_s: float) -> None
     elapsed = time.perf_counter() - start
     assert out.shape == (2520, 3000)
     assert elapsed < budget_s, f"{name} took {elapsed:.2f}s"
+
+
+def test_median_percentile_and_history_count() -> None:
+    x = np.array([5.0, 1.0, 4.0, 2.0, 3.0, np.nan, 9.0])
+    np.testing.assert_allclose(
+        k.rolling_median(x, 3), [np.nan, np.nan, 4, 2, 3, np.nan, np.nan], equal_nan=True
+    )
+    np.testing.assert_allclose(
+        k.rolling_percentile(x, 3),
+        [np.nan, np.nan, 2 / 3, 2 / 3, 2 / 3, np.nan, np.nan],  # window [1, 4, 2]: 2 of 3 <= 2
+        equal_nan=True,
+    )
+    np.testing.assert_array_equal(k.valid_count(x), [1, 2, 3, 4, 5, 5, 6])
+    s = pd.Series(_ohlcv(np.random.default_rng(7), 200)["volume"])
+    np.testing.assert_allclose(
+        k.rolling_median(s.to_numpy(), 20), s.rolling(20).median(), equal_nan=True
+    )
+
+
+def test_long_windows_on_full_universe_stay_within_memory_budget() -> None:
+    """std/median/rank over 260 days x 3,000 symbols would need ~15 GB unchunked."""
+    x = _ohlcv(np.random.default_rng(8), 1000, cols=3000)["close"]
+    tracemalloc.start()
+    try:
+        for fn in (k.rolling_std, k.rolling_median, k.rolling_percentile):
+            fn(x, 260)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 400 * 1024 * 1024, f"peak {peak / 1e6:.0f} MB"

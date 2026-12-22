@@ -5,6 +5,7 @@ single writer) projects ``daily_bars`` into one Parquet file per month::
 
     data/history/daily_bars/year=2026/month=12/bars.parquet
     data/history/corporate_actions.parquet   (resolved actions, ADR-0011)
+    data/history/surveillance.parquet        (surveillance stages by date, ADR-0013)
     data/history/manifest.json
 
 A month is rewritten only when its *fingerprint* (export format + each source
@@ -34,7 +35,7 @@ import pyarrow.parquet as pq
 
 from growalgo.domain.corporate_actions import RULES_VERSION, OverrideFile, resolve
 from growalgo.storage.eventlog import open_reader
-from growalgo.storage.market_db import has_table, load_corporate_actions
+from growalgo.storage.market_db import has_table, load_corporate_actions, load_surveillance
 
 EXPORT_FORMAT = 1
 DATASET = "daily_bars"
@@ -61,6 +62,20 @@ SCHEMA = pa.schema(
     ]
 )
 _COLUMNS = ", ".join(SCHEMA.names)
+SURV_FILE = "surveillance.parquet"
+SURV_SCHEMA = pa.schema(
+    [
+        ("as_of", pa.date32()),
+        ("symbol", pa.string()),
+        ("series", pa.string()),
+        ("flagged", pa.bool_()),
+        ("gsm", pa.int32()),
+        ("lt_asm", pa.int32()),
+        ("st_asm", pa.int32()),
+        ("esm", pa.int32()),
+        ("irp", pa.int32()),
+    ]
+)
 CA_FILE = "corporate_actions.parquet"
 CA_SCHEMA = pa.schema(
     [
@@ -141,10 +156,15 @@ class SyncResult:
     orphaned: list[str] = field(default_factory=list)  # YYYY-MM on disk, not in market.db
     corporate_actions: int | None = None  # resolved actions written; None = unchanged
     ca_error: str | None = None  # overrides file invalid: previous export kept
+    surveillance: int | None = None  # surveillance rows written; None = unchanged
 
     @property
     def changed(self) -> bool:
-        return bool(self.written) or self.corporate_actions is not None
+        return (
+            bool(self.written)
+            or self.corporate_actions is not None
+            or self.surveillance is not None
+        )
 
 
 class HistoryExporter:
@@ -199,6 +219,57 @@ class HistoryExporter:
             ],
             schema=CA_SCHEMA,
         )
+
+    # --- surveillance ----------------------------------------------------------------
+
+    @staticmethod
+    def _surv_fingerprint(conn: sqlite3.Connection) -> str:
+        h = hashlib.sha256(f"{EXPORT_FORMAT}|surveillance|".encode())
+        if has_table(conn, "surveillance_flags"):
+            for sha, n in conn.execute(
+                "SELECT file_sha256, COUNT(*) FROM surveillance_flags"
+                " GROUP BY file_sha256 ORDER BY file_sha256"
+            ):
+                h.update(f"{sha}:{n};".encode())
+        return h.hexdigest()
+
+    @staticmethod
+    def _surv_table(conn: sqlite3.Connection) -> pa.Table:
+        return pa.Table.from_pylist(
+            [
+                {
+                    "as_of": r.as_of,
+                    "symbol": r.symbol,
+                    "series": r.series,
+                    "flagged": r.flagged,
+                    **{m: getattr(r, m) for m in ("gsm", "lt_asm", "st_asm", "esm", "irp")},
+                }
+                for r in load_surveillance(conn)
+            ],
+            schema=SURV_SCHEMA,
+        )
+
+    def _sync_surveillance(
+        self, conn: sqlite3.Connection, entry: dict[str, Any] | None, now: datetime | None
+    ) -> tuple[int | None, dict[str, Any] | None]:
+        fingerprint = self._surv_fingerprint(conn)
+        path = self._root / SURV_FILE
+        if (
+            entry is not None
+            and entry.get("fingerprint") == fingerprint
+            and path.exists()
+            and entry.get("file_sha256") == _sha256_file(path)
+        ):
+            return None, entry
+        table = self._surv_table(conn)
+        self._root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        file_sha = self._write_parquet(table, path)
+        return table.num_rows, {
+            "fingerprint": fingerprint,
+            "rows": table.num_rows,
+            "file_sha256": file_sha,
+            "written_at": (now or datetime.now(UTC)).isoformat(),
+        }
 
     # --- source side --------------------------------------------------------------
 
@@ -285,8 +356,9 @@ class HistoryExporter:
             manifest = self.manifest()
             parts: dict[str, Any] = manifest.get("partitions", {})
             ca_entry: dict[str, Any] | None = manifest.get("corporate_actions")
+            surv_entry: dict[str, Any] | None = manifest.get("surveillance")
             if manifest.get("format") != EXPORT_FORMAT:
-                parts, ca_entry = {}, None
+                parts, ca_entry, surv_entry = {}, None, None
             written: list[tuple[str, int]] = []
             unchanged = 0
             for month, (fingerprint, rows) in sorted(source.items()):
@@ -313,9 +385,15 @@ class HistoryExporter:
                 }
                 written.append((key, rows))
             ca_written, ca_error, ca_entry = self._sync_corporate_actions(conn, ca_entry, now)
+            surv_written, surv_entry = self._sync_surveillance(conn, surv_entry, now)
         finally:
             conn.close()
-        if written or ca_written is not None or manifest.get("format") != EXPORT_FORMAT:
+        if (
+            written
+            or ca_written is not None
+            or surv_written is not None
+            or manifest.get("format") != EXPORT_FORMAT
+        ):
             self._root.mkdir(parents=True, exist_ok=True, mode=0o700)
             body: dict[str, Any] = {
                 "format": EXPORT_FORMAT,
@@ -323,10 +401,12 @@ class HistoryExporter:
             }
             if ca_entry is not None:
                 body["corporate_actions"] = ca_entry
+            if surv_entry is not None:
+                body["surveillance"] = surv_entry
             atomic_write_bytes(self._root / MANIFEST, json.dumps(body, indent=2).encode())
             (self._root / MANIFEST).chmod(0o600)
         orphaned = sorted(_month_key(m) for m in self._disk_months() - set(source))
-        return SyncResult(written, unchanged, orphaned, ca_written, ca_error)
+        return SyncResult(written, unchanged, orphaned, ca_written, ca_error, surv_written)
 
     def _sync_corporate_actions(
         self, conn: sqlite3.Connection, entry: dict[str, Any] | None, now: datetime | None
@@ -354,6 +434,19 @@ class HistoryExporter:
         }
         return table.num_rows, None, new_entry
 
+    def _side_file_problem(
+        self, entry: dict[str, Any] | None, name: str, fingerprint: str
+    ) -> str | None:
+        """A derived single-file export (corporate actions, surveillance) vs its source."""
+        path = self._root / name
+        if entry is None or not path.exists():
+            return "not exported yet"
+        if entry["fingerprint"] != fingerprint:
+            return "stale"
+        if entry["file_sha256"] != _sha256_file(path):
+            return "file does not match manifest checksum"
+        return None
+
     def verify(self) -> list[str]:
         """Every problem found; empty means Parquet matches ``market.db`` exactly."""
         problems: list[str] = []
@@ -363,17 +456,23 @@ class HistoryExporter:
         try:
             source = self._source_fingerprints(conn)
             ca_fingerprint = self._ca_fingerprint(conn)
+            surv_fingerprint = self._surv_fingerprint(conn)
         finally:
             conn.close()
         manifest = self.manifest()
-        ca = manifest.get("corporate_actions")
-        ca_path = self._root / CA_FILE
-        if ca is None or not ca_path.exists():
-            problems.append("corporate actions: not exported yet")
-        elif ca["fingerprint"] != ca_fingerprint:
-            problems.append("corporate actions: stale (new rows or overrides changed)")
-        elif ca["file_sha256"] != _sha256_file(ca_path):
-            problems.append("corporate actions: file does not match manifest checksum")
+        for label, key, name, fingerprint, stale in (
+            (
+                "corporate actions",
+                "corporate_actions",
+                CA_FILE,
+                ca_fingerprint,
+                "new rows or overrides changed",
+            ),
+            ("surveillance", "surveillance", SURV_FILE, surv_fingerprint, "new files ingested"),
+        ):
+            problem = self._side_file_problem(manifest.get(key), name, fingerprint)
+            if problem is not None:
+                problems.append(f"{label}: {f'stale ({stale})' if problem == 'stale' else problem}")
         parts = manifest.get("partitions", {})
         for month, (fingerprint, rows) in sorted(source.items()):
             key = _month_key(month)
@@ -536,6 +635,21 @@ class HistoryReader:
             ORDER BY b.trade_date, b.symbol, b.series
         """  # noqa: S608 - only constants are interpolated; values are bound parameters
         return self._conn.sql(sql, params=params).to_arrow_table().cast(ADJUSTED_SCHEMA)
+
+    def surveillance(self, start: date, end: date) -> pa.Table:
+        """Surveillance rows with ``start <= as_of <= end`` (empty if none exported)."""
+        path = self._ca_path.parent / SURV_FILE
+        if not path.exists():
+            return SURV_SCHEMA.empty_table()
+        return (
+            self._conn.sql(
+                "SELECT * FROM read_parquet($p) WHERE as_of BETWEEN $s AND $e"
+                " ORDER BY as_of, symbol, series",
+                params={"p": str(path), "s": start, "e": end},
+            )
+            .to_arrow_table()
+            .cast(SURV_SCHEMA)
+        )
 
     def corporate_action_checks(self, tolerance: float = 0.25) -> CorporateActionChecks:
         """Review queue, factor mismatches and unexplained price jumps (ADR-0011 §4)."""

@@ -4,10 +4,15 @@
 
 ## Every trading day, after about 19:00 IST
 
-1. On nseindia.com, open the daily reports for the capital market segment and download the **CM bhavcopy**: `BhavCopy_NSE_CM_0_0_0_<YYYYMMDD>_F_0000.csv.zip`.
-2. Drop the file **directly** into `data/inbox/`, not into a subfolder. P1 reports folders and does not read them.
+1. On nseindia.com, open the daily reports for the capital market segment and download:
+   - the **CM bhavcopy**: `BhavCopy_NSE_CM_0_0_0_<YYYYMMDD>_F_0000.csv.zip`;
+   - the **regulatory indicator file**: `REG1_IND<ddmmyy>.csv` (surveillance stages: GSM, ASM, ESM, insolvency; ADR-0013).
+2. Drop both files **directly** into `data/inbox/`, not into a subfolder. P1 reports folders and does not read them.
+3. **Keep NSE's file names.** The surveillance file has no date inside it: the date comes from the name. A renamed file is quarantined.
 
-You don't need the other reports in NSE's multi-report bundle.
+You don't need the other reports in NSE's multi-report bundle. `REG_IND<ddmmyy>.csv` carries the same flags; dropping it as well does no harm (0 new rows).
+
+**If you skip the surveillance file:** `quantpilot-data status` warns from the first missing day. After 5 trading sessions without a new list, the strategies treat every stock's status as unknown and **block new entries** (exits are never blocked). Without any list at all, paper and live trading take no new positions.
 
 ## Once a week, and before any backtest
 
@@ -47,7 +52,7 @@ You don't need the other reports in NSE's multi-report bundle.
 ## Checks
 
 ```bash
-uv run quantpilot-data status                       # coverage and backups
+uv run quantpilot-data status                       # coverage, surveillance-list freshness, backups
 uv run quantpilot-data verify                       # history, corporate actions, backups
 uv run quantpilot-data query KAPSTON --limit 10     # raw close / adjusted close per day
 ```

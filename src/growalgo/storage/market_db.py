@@ -8,6 +8,9 @@
 - ``bar_findings`` — rejected and flagged rows with the rule that decided.
 - ``corporate_actions`` — NSE corporate-action rows as published (ADR-0011).
   Append-only; overlapping downloads de-duplicate on the natural key.
+- ``surveillance_flags`` — NSE's daily per-stock surveillance stages (ADR-0013).
+  Append-only; the same flags for the same date de-duplicate, conflicting ones
+  are refused for manual review.
 - ``heartbeats`` — latest liveness per service (mutable, one row per service;
   heartbeats are not events, so the event log does not grow every few seconds).
 - ``applied_commands`` — operator commands from ``control.db`` that P1 handled.
@@ -30,6 +33,7 @@ from typing import Any
 from growalgo.domain.corporate_actions import CorporateActionRow
 from growalgo.domain.marketdata import DailyBar
 from growalgo.domain.modes import TradingMode
+from growalgo.domain.surveillance import SurveillanceRow
 from growalgo.observability.events import EventEnvelope, make_event
 from growalgo.storage.eventlog import (
     EVENTS_DDL,
@@ -39,7 +43,7 @@ from growalgo.storage.eventlog import (
     open_writer,
 )
 
-SCHEMA_VERSION = 2  # 2: corporate_actions (additive; created on open)
+SCHEMA_VERSION = 3  # 2: corporate_actions; 3: surveillance_flags (additive; created on open)
 
 _SCHEMA = (
     EVENTS_DDL
@@ -96,6 +100,19 @@ CREATE TABLE IF NOT EXISTS corporate_actions (
     PRIMARY KEY (symbol, series, ex_date, purpose)
 );
 CREATE INDEX IF NOT EXISTS corporate_actions_ex ON corporate_actions (ex_date);
+CREATE TABLE IF NOT EXISTS surveillance_flags (
+    as_of       TEXT NOT NULL,
+    symbol      TEXT NOT NULL,
+    series      TEXT NOT NULL,
+    status      TEXT NOT NULL,
+    gsm         INTEGER,
+    lt_asm      INTEGER,
+    st_asm      INTEGER,
+    esm         INTEGER,
+    irp         INTEGER,
+    file_sha256 TEXT NOT NULL REFERENCES ingested_files (sha256),
+    PRIMARY KEY (as_of, symbol, series)
+);
 CREATE TABLE IF NOT EXISTS heartbeats (
     service_id TEXT PRIMARY KEY,
     at         TEXT NOT NULL,
@@ -116,6 +133,7 @@ _APPEND_ONLY = (
     "bar_findings",
     "applied_commands",
     "corporate_actions",
+    "surveillance_flags",
 )
 _TRIGGERS = "".join(
     f"CREATE TRIGGER IF NOT EXISTS {t}_no_update BEFORE UPDATE ON {t}"
@@ -236,6 +254,29 @@ class Tx:
         )
         return self._conn.total_changes - before
 
+    def add_surveillance(self, rows: list[SurveillanceRow], file_sha256: str) -> int:
+        """Insert flags not stored before for their date. Returns how many were new."""
+        before = self._conn.total_changes
+        self._conn.executemany(
+            "INSERT OR IGNORE INTO surveillance_flags VALUES (?,?,?,?,?,?,?,?,?,?)",
+            [
+                (
+                    r.as_of.isoformat(),
+                    r.symbol,
+                    r.series,
+                    r.status,
+                    r.gsm,
+                    r.lt_asm,
+                    r.st_asm,
+                    r.esm,
+                    r.irp,
+                    file_sha256,
+                )
+                for r in rows
+            ],
+        )
+        return self._conn.total_changes - before
+
     def add_findings(self, findings: list[Finding], file_sha256: str) -> None:
         self._conn.executemany(
             "INSERT INTO bar_findings VALUES (?,?,?,?,?,?)",
@@ -307,6 +348,10 @@ class MarketDB:
     def file_known(self, sha256: str) -> bool:
         return self._one("SELECT 1 FROM ingested_files WHERE sha256 = ?", (sha256,)) is not None
 
+    def surveillance_for(self, as_of: date) -> list[SurveillanceRow]:
+        with self._lock:
+            return load_surveillance(self._conn, as_of)
+
     def accepted_file_for(self, trade_date: date) -> str | None:
         row = self._one(
             "SELECT sha256 FROM ingested_files WHERE trade_date = ? AND status = 'ACCEPTED'",
@@ -363,6 +408,30 @@ def load_corporate_actions(conn: sqlite3.Connection) -> list[CorporateActionRow]
         )
         for r in conn.execute(
             "SELECT * FROM corporate_actions ORDER BY symbol, ex_date, series, purpose"
+        )
+    ]
+
+
+def load_surveillance(conn: sqlite3.Connection, as_of: date | None = None) -> list[SurveillanceRow]:
+    """Stored surveillance rows, all dates or one (``conn`` may be read-only)."""
+    if not has_table(conn, "surveillance_flags"):
+        return []
+    where, params = ("WHERE as_of = ?", (as_of.isoformat(),)) if as_of else ("", ())
+    return [
+        SurveillanceRow(
+            as_of=date.fromisoformat(r["as_of"]),
+            symbol=r["symbol"],
+            series=r["series"],
+            status=r["status"],
+            gsm=r["gsm"],
+            lt_asm=r["lt_asm"],
+            st_asm=r["st_asm"],
+            esm=r["esm"],
+            irp=r["irp"],
+        )
+        for r in conn.execute(
+            f"SELECT * FROM surveillance_flags {where} ORDER BY as_of, symbol, series",  # noqa: S608
+            params,
         )
     ]
 

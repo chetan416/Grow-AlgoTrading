@@ -18,8 +18,10 @@ import argparse
 import sys
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 from growalgo.config.settings import Settings
+from growalgo.domain.surveillance import MAX_STALE_SESSIONS
 from growalgo.storage.backup import (
     BackupError,
     backup_database,
@@ -58,6 +60,22 @@ class _Ctx:
         )
 
 
+def _surveillance_line(flags: list[dict[str, Any]], dates: list[date]) -> str:
+    """Policy P5 (ADR-0013): lists must keep up with the bhavcopy."""
+    if not flags:
+        return "Surveillance lists: none yet; new entries are blocked until REG1_IND files arrive"
+    latest = max(f["as_of"] for f in flags)
+    eq = [f for f in flags if f["as_of"] == latest and f["series"] == "EQ"]
+    flagged = sum(f["flagged"] for f in eq)
+    head = f"Surveillance lists: latest {latest} ({flagged} of {len(eq):,} EQ stocks flagged)"
+    behind = sum(d > latest for d in dates)
+    if behind == 0:
+        return head + "; current"
+    if behind <= MAX_STALE_SESSIONS:
+        return head + f"; WARNING {behind} session(s) behind the bhavcopy"
+    return head + f"; STALE: {behind} sessions behind, new entries blocked"
+
+
 def _status(ctx: _Ctx) -> int:
     parts = ctx.exporter.manifest().get("partitions", {})
     rows = sum(int(p["rows"]) for p in parts.values())
@@ -65,10 +83,12 @@ def _status(ctx: _Ctx) -> int:
     reader = ctx.reader()
     try:
         dates = reader.trading_dates()
+        flags = reader.surveillance(date(2000, 1, 1), date(2100, 1, 1)).to_pylist()
     finally:
         reader.close()
     if dates:
         _say(f"  trading days: {len(dates)} ({dates[0]} to {dates[-1]})")
+    _say(_surveillance_line(flags, dates))
     problems = ctx.exporter.verify()
     _say(f"  in sync with market.db: {'yes' if not problems else f'NO ({len(problems)} issue(s))'}")
     _say(f"Backups in {ctx.backup_dir}:")

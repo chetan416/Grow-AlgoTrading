@@ -37,23 +37,49 @@ def _check_n(n: int) -> None:
         raise ValueError("window length must be a positive integer")
 
 
+CHUNK_BYTES = 64 * 1024 * 1024  # bound on temporary memory per rolling computation
+
+
+def _window_stat(w: F64, how: str, ddof: int) -> F64:
+    """Statistic over the last axis of a block of windows. NaN in a window -> NaN."""
+    if how == "mean":
+        out: F64 = w.mean(axis=-1)
+    elif how == "std":
+        out = w.std(axis=-1, ddof=ddof)
+    elif how == "max":
+        out = w.max(axis=-1)
+    elif how == "min":
+        out = w.min(axis=-1)
+    elif how == "median":
+        out = np.median(w, axis=-1)
+    elif how == "pct_rank":
+        # Share of the window (current value included) at or below the current value.
+        out = (w <= w[..., -1:]).mean(axis=-1)
+        out[np.isnan(w).any(axis=-1)] = np.nan
+    else:  # pragma: no cover - internal
+        raise ValueError(how)
+    return out
+
+
 def _rolling(x: ArrayLike, n: int, how: str, ddof: int = 0) -> F64:
+    """Rolling statistic, computed in row blocks.
+
+    ``sliding_window_view`` is free (a view), but statistics such as std, median
+    and rank materialise ``rows x symbols x n`` temporaries. For the full universe
+    (2,520 x 3,000) at n = 260 that would be about 15 GB, so the work is split
+    into blocks of at most ``CHUNK_BYTES`` (16 GB machine, ADR-0006).
+    """
     a = _arr(x)
     _check_n(n)
     out = np.full(a.shape, np.nan)
     if a.shape[0] < n:
         return out
-    w = sliding_window_view(a, n, axis=0)  # shape (T-n+1, [S,] n); NaN propagates
-    if how == "mean":
-        out[n - 1 :] = w.mean(axis=-1)
-    elif how == "std":
-        out[n - 1 :] = w.std(axis=-1, ddof=ddof)
-    elif how == "max":
-        out[n - 1 :] = w.max(axis=-1)
-    elif how == "min":
-        out[n - 1 :] = w.min(axis=-1)
-    else:  # pragma: no cover - internal
-        raise ValueError(how)
+    w = sliding_window_view(a, n, axis=0)  # shape (T-n+1, [S,] n)
+    row_bytes = max(1, int(np.prod(a.shape[1:], dtype=np.int64)) * n * 8)
+    step = max(1, CHUNK_BYTES // row_bytes)
+    for start in range(0, w.shape[0], step):
+        stop = min(start + step, w.shape[0])
+        out[n - 1 + start : n - 1 + stop] = _window_stat(w[start:stop], how, ddof)
     return out
 
 
@@ -111,6 +137,26 @@ def rolling_max(x: ArrayLike, n: int) -> F64:
 
 def rolling_min(x: ArrayLike, n: int) -> F64:
     return _rolling(x, n, "min")
+
+
+def rolling_median(x: ArrayLike, n: int) -> F64:
+    """Median of the last ``n`` rows, current included (robust to one-day spikes)."""
+    return _rolling(x, n, "median")
+
+
+def rolling_percentile(x: ArrayLike, n: int) -> F64:
+    """Where today's value sits in its last ``n`` values: share at or below it, in (0, 1].
+
+    1.0 = highest of the window; 1/n = lowest. Used for volatility compression.
+    """
+    return _rolling(x, n, "pct_rank")
+
+
+def valid_count(x: ArrayLike) -> F64:
+    """Number of non-missing values up to and including each row (history length)."""
+    a = _arr(x)
+    out: F64 = np.cumsum(~np.isnan(a), axis=0).astype(np.float64)
+    return out
 
 
 def _recursive(x: ArrayLike, n: int, alpha: float) -> F64:

@@ -30,10 +30,10 @@ Modules 1–19 are from CLAUDE.md §5. "Process" says where the module runs (P1 
 | 5 | Historical Data Storage | `growalgo.storage` | all | M5 | 1 |
 | 6 | Data Validation | `growalgo.validation` | P1, B | M4 | — |
 | 7 | Feature Engineering | `growalgo.features` | P2, B | M6 | — (NumPy only) |
-| 8 | Quantitative Strategy Framework | `growalgo.strategies` | P2, B | M7 | 7 |
+| 8 | Quantitative Strategy Framework (TF-1, VB-1; [ADR-0012](../decisions/ADR-0012-multi-strategy-allocation.md)) | `growalgo.strategies` | P2, B | M7 | 7 |
 | 9 | Signal Generation | `growalgo.strategies` (output: `Signal`) | P2, B | M7 | 8 |
 | 10 | Signal Validation | `growalgo.signals` | P2, B | M7 | 7 |
-| 11 | Portfolio Management | `growalgo.portfolio` | P2, B | M9 | 10 |
+| 11 | Portfolio Management (shared allocation in M7, ADR-0012; rest M9) | `growalgo.portfolio` | P2, B | M7 / M9 | 8 |
 | 12 | Independent Risk Management | `growalgo.risk` | P2, B | M9 | 11 |
 | 13 | Order Execution | `growalgo.execution` | P2 | M12 | 2, 12 |
 | 14 | Order Reconciliation | `growalgo.reconciliation` | P2 | M12 | 2, 5 |
@@ -42,6 +42,7 @@ Modules 1–19 are from CLAUDE.md §5. "Process" says where the module runs (P1 
 | 17 | Monitoring & Alerting | `growalgo.monitoring` + `growalgo.controlcenter` | P3 | M11 | 5 |
 | 18 | Performance Analytics | `growalgo.analytics` | B, P3 | M8 / M11 | 5 |
 | 19 | AI Research Assistant | *(no package — offline process only)* | — | — | read-only exports |
+| 20 | IPO Intelligence & Listing Opportunity Analyzer *(future)* | `growalgo.ipo` *(planned)* | B | M16 | 5; research only, no execution path ([IPO_INTELLIGENCE.md](./IPO_INTELLIGENCE.md)) |
 | — | Observability (events, IDs) | `growalgo.observability` | all | M2 | — |
 | — | Host checks | `growalgo.system` | all | M1 | — |
 

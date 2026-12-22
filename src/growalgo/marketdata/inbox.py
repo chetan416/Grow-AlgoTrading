@@ -12,7 +12,9 @@ data-validator judges):
    move next time: ingestion is idempotent.
 
 NSE's corporate-actions CSV (ADR-0011) arrives the same way. It is recognised
-by its header and archived under ``raw/nse/cm/corporate-actions/``.
+by its header and archived under ``raw/nse/cm/corporate-actions/``. So does
+NSE's daily regulatory indicator file (surveillance stages, ADR-0013), archived
+under ``raw/nse/cm/surveillance/``.
 """
 
 from __future__ import annotations
@@ -34,6 +36,11 @@ from growalgo.marketdata.corporate_actions import (
     looks_like_corporate_actions,
     parse_corporate_actions,
 )
+from growalgo.marketdata.surveillance import (
+    SurveillanceFormatError,
+    looks_like_surveillance,
+    parse_surveillance,
+)
 from growalgo.observability.events import EventType, Outcome, RuleEvaluation
 from growalgo.observability.ids import new_id
 from growalgo.storage.market_db import FileRecord, Finding, MarketDB, Tx
@@ -47,6 +54,8 @@ SETTLE_SECONDS = 3.0
 MAX_FILE_BYTES = 128 * 1024 * 1024
 FINDING_SAMPLE = 20
 CA_MAX_UNREADABLE = 0.05
+SURV_MIN_ROWS = 500  # a full NSE file lists about 3,600 securities
+SURV_MAX_UNREADABLE = 0.01
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +162,8 @@ class InboxProcessor:
         inc = _Incoming(path, sha, now, new_id())
         if path.suffix.lower() == ".csv" and looks_like_corporate_actions(data):
             return self._corporate_actions(inc, data)
+        if path.suffix.lower() == ".csv" and looks_like_surveillance(data):
+            return self._surveillance(inc, data)
         return self._bhavcopy(inc, data)
 
     def _bhavcopy(self, inc: _Incoming, data: bytes) -> IngestResult:
@@ -281,6 +292,107 @@ class InboxProcessor:
                 },
             )
         _move(path, self._paths.archive / "corporate-actions", sha)
+        return IngestResult(path.name, "ACCEPTED", None, detail)
+
+    def _surveillance(self, inc: _Incoming, data: bytes) -> IngestResult:
+        path, sha, now, trace = inc.path, inc.sha, inc.now, inc.trace
+        try:
+            parsed = parse_surveillance(path.name, data)
+        except SurveillanceFormatError as exc:
+            return self._reject_file(
+                inc,
+                None,
+                0,
+                [RuleEvaluation(rule_id="file.format", passed=False, message=str(exc)[:300])],
+            )
+        today = now.astimezone(IST).date()
+        share = len(parsed.unreadable) / parsed.total_rows if parsed.total_rows else 1.0
+        stored = {(r.symbol, r.series): r for r in self._db.surveillance_for(parsed.as_of)}
+        conflicts = [
+            f"{r.symbol} {r.series}"
+            for r in parsed.rows
+            if (old := stored.get((r.symbol, r.series))) is not None and old != r
+        ]
+        checks = [
+            RuleEvaluation(
+                rule_id="surv.trading_day",
+                passed=self._cal.is_trading_day(parsed.as_of) and parsed.as_of <= today,
+                message=f"file date {parsed.as_of.isoformat()} is a past or current trading day",
+            ),
+            RuleEvaluation(
+                rule_id="surv.min_rows",
+                passed=parsed.total_rows >= SURV_MIN_ROWS,
+                actual=parsed.total_rows,
+                threshold=SURV_MIN_ROWS,
+                message=f"{parsed.total_rows} securities listed",
+            ),
+            RuleEvaluation(
+                rule_id="surv.max_unreadable_share",
+                passed=share <= SURV_MAX_UNREADABLE,
+                actual=round(share, 4),
+                threshold=SURV_MAX_UNREADABLE,
+                message=f"{len(parsed.unreadable)} unreadable row(s)",
+            ),
+            RuleEvaluation(
+                rule_id="surv.not_revision",
+                passed=not conflicts,
+                actual=len(conflicts),
+                threshold=0,
+                message="no conflict with flags already stored for this date"
+                + ("" if not conflicts else f"; differs for {', '.join(conflicts[:5])}"),
+            ),
+        ]
+        if not all(c.passed for c in checks):
+            return self._reject_file(inc, None, parsed.total_rows, checks)
+        flagged = [r for r in parsed.rows if r.flagged]
+        by_measure: Counter[str] = Counter(m for r in flagged for m in r.stages())
+        with self._db.transaction() as tx:
+            parent = self._received(tx, path.name, trace, path.stat().st_size)
+            summary = (
+                f"surveillance flags as of {parsed.as_of.isoformat()}: {len(parsed.rows)}"
+                f" securities, {len(flagged)} flagged, {len(parsed.unreadable)} unreadable"
+            )
+            # trade_date stays NULL: this file must not count as the bhavcopy for its date.
+            tx.add_file(
+                FileRecord(
+                    sha,
+                    path.name,
+                    None,
+                    now,
+                    "ACCEPTED",
+                    parsed.total_rows,
+                    len(parsed.rows),
+                    len(parsed.unreadable),
+                    len(flagged),
+                    summary,
+                    trace,
+                )
+            )
+            new = tx.add_surveillance(parsed.rows, sha)
+            detail = (
+                f"Surveillance {parsed.as_of.isoformat()}: {len(flagged)} flagged of"
+                f" {len(parsed.rows)}, {new} new row(s)"
+            )
+            tx.emit(
+                source=VALIDATOR,
+                type=EventType.DATA_FETCHED,
+                outcome=Outcome.OK,
+                summary=f"{detail} ({path.name})"[:500],
+                trace_id=trace,
+                parent_event_id=parent,
+                payload={
+                    "file_name": path.name,
+                    "sha256": sha,
+                    "dataset": "surveillance",
+                    "as_of": parsed.as_of.isoformat(),
+                    "new_rows": new,
+                    "flagged": len(flagged),
+                    "by_measure": dict(by_measure),
+                    "unreadable_sample": parsed.unreadable[:FINDING_SAMPLE],
+                    "rule_evaluations": [c.model_dump(mode="json") for c in checks],
+                },
+            )
+        _move(path, self._paths.archive / "surveillance", sha)
         return IngestResult(path.name, "ACCEPTED", None, detail)
 
     # --- outcomes ----------------------------------------------------------------

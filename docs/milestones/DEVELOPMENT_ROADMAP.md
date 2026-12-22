@@ -12,8 +12,8 @@
 | M4 | Market data ingestion & validation | Free EOD data source (T-01a), validation, P1 process skeleton, heartbeats | D4–D6 | Bad data rejected with events | **Done** ([status](M4_STATUS.md)) |
 | M5 | Storage | Parquet history + DuckDB reads, verified backups, offline restore, writer lock (ADR-0010); `trading.db` schema moves to M9/M10 | — | Single-writer + restore test | **Done** ([status](M5_STATUS.md)) |
 | M6 | Features | Corporate-action adjustment (NSE CA CSV, ADR-0011), NumPy feature kernels, no look-ahead tests | — | Point-in-time tests | **Done** ([status](M6_STATUS.md)) |
-| M7 | First strategy | One daily strategy with written hypothesis | D7–D8 | Spec reviewed | |
-| M8 | Backtesting & validation | Cost model (2026 STT), WFA/CPCV, DSR/PBO | D9 analytics | Passes validation or is rejected | |
+| M7 | Strategies | TF-1 and VB-1 as independent strategies, shared universe/regime rules, shared allocator (ADR-0012) | D7–D8 | Specs approved; rule and causality tests | **Implemented, review pending** ([status](M7_STATUS.md)) |
+| M8 | Backtesting & validation | Cost model (2026 STT), WFA/CPCV, DSR/PBO. Evaluate TF-1 alone, VB-1 alone, and both under shared limits (net return, drawdown, expectancy, profit factor, costs, turnover, risk-adjusted; does combining improve diversification?) | D9 analytics | Passes validation or is rejected. **Needs the historical-data decision first** | |
 | M9 | Independent risk | Risk engine, `RuleEvaluation` evidence, kill switch | D10 risk views | All limit tests | |
 | M10 | Paper trading | Paper broker, intents persisted before send | D11 | ≥ N weeks paper per strategy | |
 | M11 | Control Center API | P3 FastAPI, REST/WS per `API_CONTRACTS.md`, serves `frontend/dist` | D12–D13 integration | UI works with P2 killed/restarted | |
@@ -21,3 +21,4 @@
 | M13 | Regulatory & ops readiness | Compliance record, Groww written answers, static IP / algo-ID per NSE rules | D15 | Owner signs compliance record | |
 | M14 | Controlled LIVE | Smallest size, paid API tier | — | Owner deliberate activation | |
 | M15 | Continuous evaluation | Degradation monitoring, strategy retirement | — | Ongoing | |
+| M16 | IPO Intelligence (future) | Research-only IPO discovery, fundamentals, valuation, subscription, listing analysis, risk score, suggestions; human approval for every decision ([design note](../architecture/IPO_INTELLIGENCE.md)) | — | Owner review | Not scheduled |
