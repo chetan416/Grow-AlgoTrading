@@ -148,7 +148,7 @@ class SimPortfolio:
         """Cash plus positions at the raw close (last available close if no bar)."""
         value = self.cash
         for sym, pos in self.positions.items():
-            value += pos.market_value(_last_close(md, sym, t))
+            value += pos.market_value(last_close(md, sym, t))
         return value
 
 
@@ -158,7 +158,7 @@ def _factor(md: MarketData, symbol: str, t: int) -> float:
     return adj / raw if raw > 0 else math.nan
 
 
-def _last_close(md: MarketData, symbol: str, t: int) -> float:
+def last_close(md: MarketData, symbol: str, t: int) -> float:
     j = md.symbol_index(symbol)
     col = md.close[: t + 1, j]
     valid = np.flatnonzero(~np.isnan(col))
