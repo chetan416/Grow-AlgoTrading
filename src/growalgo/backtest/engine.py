@@ -19,16 +19,26 @@ process mode (ADR-0003); it is not a separate process mode.
 
 from __future__ import annotations
 
+import dataclasses
 import math
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import date
 
 import numpy as np
 
 from growalgo.backtest.costs import CostSchedule
 from growalgo.backtest.fills import FillRules, FillStatus, SimFill, SimOrder, fill_order
 from growalgo.backtest.portfolio import SimPortfolio, TradeRecord, last_close
+from growalgo.backtest.risk_bridge import (
+    ASSUMPTIONS,
+    BacktestRisk,
+    RiskBridge,
+    RiskLedger,
+    entry_intent,
+    exit_intent,
+)
 from growalgo.domain.trading import Side
 from growalgo.portfolio.allocation import (
     AllocationDecision,
@@ -37,7 +47,15 @@ from growalgo.portfolio.allocation import (
     Holding,
     allocate,
 )
-from growalgo.strategies.base import OpenPosition, Strategy, StrategyIdentity, Unchecked
+from growalgo.risk.model import Holding as RiskHolding
+from growalgo.risk.model import PendingEntry
+from growalgo.strategies.base import (
+    EntryCandidate,
+    OpenPosition,
+    Strategy,
+    StrategyIdentity,
+    Unchecked,
+)
 from growalgo.strategies.market import MarketData
 
 
@@ -48,6 +66,8 @@ class BacktestConfig:
     fill_rules: FillRules = field(default_factory=FillRules)
     first_row: int = 0  # first session simulated (features may warm up before it)
     last_row: int | None = None
+    # None: no risk gateway (M8 behaviour). Set: every order passes growalgo.risk (M9 D5).
+    risk: BacktestRisk | None = None
 
     def __post_init__(self) -> None:
         if not self.initial_cash > 0:
@@ -78,6 +98,7 @@ class BacktestResult:
     costs_paid: float
     unverified_costs: dict[str, str]
     known_biases: list[str] = field(default_factory=list)
+    risk: RiskLedger | None = None  # None when the run had no risk gateway
     simulated: bool = True
 
     @property
@@ -125,6 +146,8 @@ class _Run:
         self.fills: list[SimFill] = []
         self.unchecked: Counter[Unchecked] = Counter()
         self.prev_equity = config.initial_cash
+        self.prev_equity_at_close = config.initial_cash
+        self.risk = RiskBridge(md, config.risk) if config.risk is not None else None
 
     def run(self) -> BacktestResult:
         rows = range(self.config.first_row, self.last + 1)
@@ -135,7 +158,11 @@ class _Run:
         for k, t in enumerate(rows):
             fills_before = len(self.fills)
             self._open(t)
-            self._queue_exits(t)
+            self.prev_equity_at_close = self.pf.equity(self.md, t)
+            if self.risk is not None:  # the close of t, before orders for t+1 are decided
+                self.risk.close(t, self.prev_equity_at_close)
+            if t + 1 < len(self.md.dates):  # the panel's last row has no next open
+                self._queue_exits(t)
             if t < self.last:
                 self._queue_entries(t)
             self.prev_equity = self.pf.equity(self.md, t)
@@ -178,6 +205,8 @@ class _Run:
             if check.unchecked is not None:
                 self.unchecked[check.unchecked] += 1
             if check.exit is not None:
+                if not self._exit_approved(t, sym):
+                    continue  # re-checked at the next close
                 self.exits[sym] = SimOrder(
                     pos.identity,
                     sym,
@@ -203,11 +232,14 @@ class _Run:
             ),
             pending_exits=frozenset(self.exits),
         )
-        today = allocate(candidates, book, self.config.policy)
+        today = allocate(candidates, book, self._policy(t))
         self.decisions.extend(today)
+        batch = _Batch()
         for d in today:
             if d.accepted:
                 c = d.candidate
+                if not self._entry_approved(t, d.shares, c, batch):
+                    continue
                 self.entries.append(
                     SimOrder(
                         c.identity,
@@ -219,6 +251,96 @@ class _Run:
                         c.max_entry_price,
                     )
                 )
+
+    # --- risk gateway (M9 D5) -----------------------------------------------------
+
+    def _policy(self, t: int) -> AllocationPolicy:
+        """The allocation policy, scaled by the size factor risk publishes."""
+        policy = self.config.policy
+        if self.risk is None:
+            return policy
+        context = self.risk.context(
+            t,
+            equity=self.prev_equity_at_close,
+            cash=self.pf.cash,
+            holdings=self._risk_holdings(t),
+            pending=(),
+            entries_today={},
+        )
+        f = self.risk.size_factor(context)
+        if f >= 1:
+            return policy
+        return dataclasses.replace(
+            policy, max_weight=policy.max_weight * f, risk_per_trade=policy.risk_per_trade * f
+        )
+
+    def _risk_holdings(self, t: int) -> tuple[RiskHolding, ...]:
+        return tuple(
+            RiskHolding(
+                sym,
+                p.identity.strategy_id,
+                math.floor(p.shares + 1e-9),
+                last_close(self.md, sym, t),
+            )
+            for sym, p in self.pf.positions.items()
+        )
+
+    def _exit_approved(self, t: int, sym: str) -> bool:
+        if self.risk is None:
+            return True
+        pos = self.pf.positions[sym]
+        ident = pos.identity
+        intent = exit_intent(
+            strategy_id=ident.strategy_id,
+            version=ident.version,
+            config_hash=ident.config_hash,
+            symbol=sym,
+            shares=pos.shares,
+            reference_price=last_close(self.md, sym, t),
+            signal=_day(self.md.dates[t]),
+            session=self.risk.session_of(t),
+        )
+        context = self.risk.context(
+            t,
+            equity=self.prev_equity_at_close,
+            cash=self.pf.cash,
+            holdings=self._risk_holdings(t),
+            pending=(),
+            entries_today={},
+        )
+        return self.risk.check(intent, context)
+
+    def _entry_approved(self, t: int, shares: int, c: EntryCandidate, batch: _Batch) -> bool:
+        if self.risk is None:
+            return True
+        ident = c.identity
+        intent = entry_intent(
+            strategy_id=ident.strategy_id,
+            version=ident.version,
+            config_hash=ident.config_hash,
+            symbol=c.symbol,
+            quantity=shares,
+            reference_price=c.ref_price,
+            limit=c.max_entry_price,
+            stop_pct=c.stop_pct,
+            signal=_day(c.signal_date),
+            session=self.risk.session_of(t),
+        )
+        context = self.risk.context(
+            t,
+            equity=self.prev_equity_at_close,
+            cash=self.pf.cash,
+            holdings=self._risk_holdings(t),
+            pending=tuple(batch.pending),
+            entries_today=batch.per_strategy,
+        )
+        if not self.risk.check(intent, context):
+            return False
+        batch.pending.append(
+            PendingEntry(intent.intent_id, c.symbol, ident.strategy_id, intent.notional)
+        )
+        batch.per_strategy[ident.strategy_id] = batch.per_strategy.get(ident.strategy_id, 0) + 1
+        return True
 
     # --- result ------------------------------------------------------------------
 
@@ -234,6 +356,8 @@ class _Run:
         ]
         if self.md.surveillance is None:
             biases.append("no point-in-time surveillance lists (ADR-0013 P6)")
+        if self.risk is not None:
+            biases.append(ASSUMPTIONS)
         dates = self.md.dates[self.config.first_row : self.last + 1]
         first, final = (d.astype("datetime64[D]").item() for d in (dates[0], dates[-1]))
         return BacktestResult(
@@ -256,6 +380,7 @@ class _Run:
             costs_paid=self.pf.costs_paid,
             unverified_costs=self.schedule.unverified(first, final),
             known_biases=biases,
+            risk=self.risk.ledger if self.risk is not None else None,
         )
 
 
@@ -270,3 +395,16 @@ def _with_quantity(order: SimOrder, quantity: int) -> SimOrder:
         order.limit,
         order.exit_reasons,
     )
+
+
+@dataclass
+class _Batch:
+    """Entries approved so far for one session: they already use budget."""
+
+    pending: list[PendingEntry] = field(default_factory=list)
+    per_strategy: dict[str, int] = field(default_factory=dict)
+
+
+def _day(d: np.datetime64) -> date:
+    result: date = d.astype("datetime64[D]").item()
+    return result

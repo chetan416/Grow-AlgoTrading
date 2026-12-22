@@ -96,7 +96,8 @@ def _run(  # noqa: PLR0913 - one registered run
         # The allocator log (one record per candidate per day, ~10^5 per run) and
         # the fill log are summarised above; a protocol holds dozens of runs, so
         # keeping them would cost GBs at full scale. Trades and equity stay.
-        result = replace(result, decisions=[], fills=[])
+        risk = result.risk.compact() if result.risk is not None else None
+        result = replace(result, decisions=[], fills=[], risk=risk)
     return TrialRun(trial, segment, result, summary, trial_id)
 
 

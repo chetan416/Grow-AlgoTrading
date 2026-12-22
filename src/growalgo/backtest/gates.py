@@ -115,6 +115,7 @@ class GateReport:
     benchmarks: Benchmarks | None
     known_biases: list[str] = field(default_factory=list)
     unverified_costs: dict[str, str] = field(default_factory=dict)
+    risk_applied: bool = False  # the M9 gateway decided every order (BacktestConfig.risk)
     simulated: bool = True
 
     @property
@@ -285,6 +286,7 @@ def evaluate(  # noqa: PLR0913 - the protocol is one sequence by design
         benchmarks=bench,
         known_biases=list(best.result.known_biases),
         unverified_costs=dict(best.result.unverified_costs),
+        risk_applied=config.risk is not None,
     )
 
 
@@ -334,6 +336,34 @@ def _f(x: float | None, pct: bool = False, digits: int = 3) -> str:
     if x is None:
         return "undefined"
     return f"{x:.1%}" if pct else f"{x:.{digits}f}"
+
+
+def _risk_section(r: GateReport) -> list[str]:
+    out = ["", "## Risk gateway (M9)", ""]
+    if not r.risk_applied:
+        return [*out, "- Not applied: orders were limited by the allocator only (M8 behaviour)."]
+    runs = [run for run in r.discovery if run.trial.label == r.chosen]
+    runs += [f.test_run for f in r.walk.folds]
+    runs += [r.holdout] if r.holdout is not None else []
+    out += [
+        "Every order passed the same gateway paper and live orders will use. Counts are"
+        " information about how often each limit bound, not a target to tune.",
+        "",
+        "| Run | Approved | Rejected | Rejections by rule | Lockouts entered"
+        " | Sessions at reduced size |",
+        "|---|---|---|---|---|---|",
+    ]
+    for run in runs:
+        led = run.result.risk
+        if led is None:
+            continue
+        rules = ", ".join(f"{k} {v}" for k, v in led.rejections_by_rule.most_common()) or "none"
+        locks = ", ".join(f"{k} {v}" for k, v in sorted(led.lockouts_entered().items())) or "none"
+        out.append(
+            f"| {run.trial.label} on {run.segment.name} | {led.approved} | {led.rejected_total}"
+            f" | {rules} | {locks} | {len(led.size_factors)} of {len(run.result.dates)} |"
+        )
+    return out
 
 
 def render_markdown(r: GateReport) -> str:
@@ -413,6 +443,7 @@ def render_markdown(r: GateReport) -> str:
             f" {len(b.random_net_returns)} seeds; the strategy beat"
             f" {_f(b.share_of_random_beaten, True)} of them",
         ]
+    out += _risk_section(r)
     out += ["", "## Known biases", ""]
     out += [f"- {x}" for x in r.known_biases] or ["- none recorded"]
     out += ["", "## Unverified cost legs", ""]
