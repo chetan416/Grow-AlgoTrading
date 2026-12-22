@@ -169,8 +169,12 @@ def in_order_window(
 def not_duplicate(
     i: OrderIntent, c: RiskContext, lim: RiskLimits, cal: TradingCalendar
 ) -> RuleEvaluation:
-    ok = i.intent_id not in c.intents_seen
-    return _ev("duplicate.intent", ok, "this signal has not been decided before", None, i.intent_id)
+    # Only an approval can lead to an order, so only an earlier approval blocks a
+    # repeat; a rejected signal may be re-evaluated (e.g. once the window opens).
+    ok = i.intent_id not in c.intents_approved
+    return _ev(
+        "duplicate.intent", ok, "this signal has not been approved before", None, i.intent_id
+    )
 
 
 def lockout_allows(

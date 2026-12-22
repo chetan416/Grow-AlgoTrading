@@ -164,7 +164,7 @@ class RiskContext:
     holdings: tuple[Holding, ...] = ()
     pending_entries: tuple[PendingEntry, ...] = ()
     entries_today: Mapping[str, int] = field(default_factory=dict)  # approved, per strategy
-    intents_seen: frozenset[str] = frozenset()  # intent IDs already decided
+    intents_approved: frozenset[str] = frozenset()  # intent IDs that already hold an approval
     latest_session: date | None = None  # newest complete session in market data
     data_status: DataStatus = DataStatus.UNKNOWN
     restricted: frozenset[str] = frozenset()  # surveillance or corporate-action review

@@ -282,7 +282,7 @@ def test_lockout_blocks_entries_but_not_exits_unless_positions_are_uncertain() -
 
 def test_duplicates_are_refused() -> None:
     i = intent()
-    assert "duplicate.intent" in failed(run(i, ctx(intents_seen=frozenset({i.intent_id}))))
+    assert "duplicate.intent" in failed(run(i, ctx(intents_approved=frozenset({i.intent_id}))))
     assert "duplicate.symbol" in failed(run(i, ctx(holdings=(held("AAA", "vb1"),))))
     pending = (PendingEntry("p", "AAA", "vb1", 1.0),)
     assert "duplicate.symbol" in failed(run(i, ctx(pending_entries=pending)))
