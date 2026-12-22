@@ -1,5 +1,7 @@
 # M9 — Independent Risk Engine: Plan for Approval
 
+> **As built:** steps 1–6 done; see [M9_STATUS.md](M9_STATUS.md) for evidence and two findings for the owner (limit-price sizing, soft limit under the minimum order).
+>
 > **Status:** **Approved by the owner (2026-12-23)**, decisions D1–D8 as recommended (§7): daily loss 2 % with automatic clearing at the next session; drawdown soft 8 % (sizes halved), hard 15 % (halt until owner review); exits allowed in a halt except on a reconciliation mismatch.
 > **Scope reminder:** no live trading, no data purchase, no capital amount. Every limit is a fraction of equity, configurable, and audited.
 

@@ -394,3 +394,41 @@ def test_an_error_inside_a_rule_rejects() -> None:
     d = run(cal=Broken())
     assert not d.approved and "risk.internal_error" in failed(d)
     assert "unreadable" in next(e.message for e in d.failed)
+
+
+def test_property_risk_never_changes_an_order() -> None:
+    """Acceptance criterion 7, over 500 seeded random intents and contexts: the
+    decision carries the very intent it was given (risk approves or rejects; it
+    never resizes), it is deterministic, and every rule is reported."""
+    import numpy as np  # noqa: PLC0415
+
+    rng = np.random.default_rng(20261223)
+    lockouts = [
+        LockoutView(LockoutState.UNLOCKED),
+        LockoutView(LockoutState.REDUCE_ONLY, size_factor=0.5),
+        LockoutView(LockoutState.HALTED),
+    ]
+    for _ in range(500):
+        equity = float(rng.uniform(1e5, 1e7))
+        side = Side.BUY if rng.random() < 0.7 else Side.SELL
+        i = intent(
+            side=side,
+            quantity=int(rng.integers(1, 5_000)),
+            reference_price=float(rng.uniform(10, 5_000)),
+            limit_price=None if rng.random() < 0.5 else float(rng.uniform(10, 5_000)),
+            stop_pct=float(rng.uniform(0.01, 0.2)) if side is Side.BUY else None,
+            exit_rule="rule" if side is Side.BUY else None,
+        )
+        c = ctx(
+            equity=equity,
+            cash=float(rng.uniform(0, equity)),
+            peak_equity=equity * float(rng.uniform(1.0, 1.3)),
+            lockout=lockouts[int(rng.integers(0, 3))],
+            holdings=(held(shares=int(rng.integers(1, 5_000))),) if rng.random() < 0.5 else (),
+            now=at(int(rng.integers(8, 17)), int(rng.integers(0, 60))),
+        )
+        before = dataclasses.replace(i)
+        d = run(i, c)
+        assert d.intent is i and i == before
+        assert d == run(i, c)
+        assert len(d.evaluations) == (23 if side is Side.BUY else 11)

@@ -14,8 +14,8 @@
 | M6 | Features | Corporate-action adjustment (NSE CA CSV, ADR-0011), NumPy feature kernels, no look-ahead tests | — | Point-in-time tests | **Done** ([status](M6_STATUS.md)) |
 | M7 | Strategies | TF-1 and VB-1 as independent strategies, shared universe/regime rules, shared allocator (ADR-0012) | D7–D8 | Specs approved; rule and causality tests | **Implemented, review pending** ([status](M7_STATUS.md)) |
 | M8 | Backtesting & validation | Cost model (2026 STT), WFA/CPCV, DSR/PBO. Evaluate TF-1 alone, VB-1 alone, and both under shared limits (net return, drawdown, expectancy, profit factor, costs, turnover, risk-adjusted; does combining improve diversification?) | D9 analytics | Passes validation or is rejected. **Needs the historical-data decision first** | **Engine accepted on synthetic data** (M8_STATUS.md); verdicts wait for the data decision and D3 |
-| M9 | Independent risk | Risk engine, `RuleEvaluation` evidence, kill switch | D10 risk views | All limit tests | **Plan approved** ([M9_PLAN](M9_PLAN.md), D1–D8); in progress |
-| M10 | Paper trading | Paper broker, intents persisted before send | D11 | ≥ N weeks paper per strategy | |
+| M9 | Independent risk | Risk engine, `RuleEvaluation` evidence, kill switch | D10 risk views | All limit tests | **Implemented; awaiting owner review** ([status](M9_STATUS.md); [plan](M9_PLAN.md), D1–D8) |
+| M10 | Paper trading | Paper broker, intents persisted before send | D11 | ≥ N weeks paper per strategy | Prerequisite: a verified NSE holiday list for 2027 (the risk gateway refuses unverified years; [M9_STATUS §6](M9_STATUS.md)) |
 | M11 | Control Center API | P3 FastAPI, REST/WS per `API_CONTRACTS.md`, serves `frontend/dist` | D12–D13 integration | UI works with P2 killed/restarted | |
 | M12 | Reconciliation | Unknown-status handling, restart recovery | D14 | Chaos tests | |
 | M13 | Regulatory & ops readiness | Compliance record, Groww written answers, static IP / algo-ID per NSE rules | D15 | Owner signs compliance record | |
