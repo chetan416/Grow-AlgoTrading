@@ -93,6 +93,16 @@ For the combined run, add:
 - equal-weight universe buy-and-hold;
 - **random entries with the same exits and costs**. This separates the signal's contribution from the market's.
 
+**As built (step 4).** These choices are made explicit in code and reports; none changes a gate:
+
+- *Gross* means the same trades with explicit costs added back (gross equity = net equity + costs paid so far). It is not a zero-cost re-run, which would size positions differently. Slippage stays inside the fill prices in both.
+- The risk-free rate is an explicit argument recorded with every result; the default is 0, a stated convention.
+- A ratio with a zero denominator (no losers, no volatility, no drawdown) is reported as undefined, never as infinity.
+- Trade statistics cover closed trades only; positions open at the end are counted separately and are included in equity and attribution.
+- Risk of ruin: circular block bootstrap of daily portfolio returns (positions overlap, so trade returns are not independent), 10,000 paths, 20-day blocks, seeded. Reported at 12 %, 25 % and 50 % drawdown, both from the start (G10's definition) and from the running peak. The 12 % level is G09's *proposed* hard halt; no threshold is approved until M9.
+- Buy-and-hold benchmark: equal rupee weights in the universe of the first session, bought at the next open on adjusted prices, costs on both legs, no slippage. A stock whose bars stop keeps its last value, which flatters the benchmark.
+- Random-entry benchmark: on each day a strategy proposes *k* stocks, *k* random universe stocks are proposed instead, with the strategy's stop distances, limit ratios, exits, slippage and the same allocator. Only the choice of stock changes.
+
 ### 3.4 Validation protocol (T-36, T-37)
 
 | Step | Rule |

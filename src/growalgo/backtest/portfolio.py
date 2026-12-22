@@ -83,6 +83,7 @@ class SimPortfolio:
     trades: list[TradeRecord] = field(default_factory=list)
     costs_paid: float = 0.0
     _factor: dict[str, float] = field(default_factory=dict)  # last adj/raw per held symbol
+    _realised: dict[str, list[float]] = field(default_factory=dict)  # sid -> [net P&L, costs]
 
     def __post_init__(self) -> None:
         if not self.cash > 0:
@@ -130,6 +131,9 @@ class SimPortfolio:
                     o.exit_reasons,
                 )
             )
+            done = self._realised.setdefault(pos.identity.strategy_id, [0.0, 0.0])
+            done[0] += self.trades[-1].net_pnl
+            done[1] += self.trades[-1].costs
             del self.positions[o.symbol]
             self._factor.pop(o.symbol, None)
 
@@ -143,6 +147,19 @@ class SimPortfolio:
             if not math.isnan(prev) and abs(f / prev - 1) > 1e-9:
                 pos.shares *= f / prev
             self._factor[sym] = f
+
+    def strategy_pnl(self, md: MarketData, t: int) -> dict[str, tuple[float, float]]:
+        """(net P&L to date, costs to date) per strategy, open positions marked at the
+        close of ``t``. Summed over strategies, net P&L equals equity minus starting cash:
+        every rupee of change comes from a trade (no dividends, no interest)."""
+        out = {sid: (pc[0], pc[1]) for sid, pc in self._realised.items()}
+        for sym, pos in self.positions.items():
+            sid = pos.identity.strategy_id
+            p, c = out.get(sid, (0.0, 0.0))
+            cost = pos.entry_costs + pos.exit_costs
+            value = pos.market_value(last_close(md, sym, t)) + pos.exit_value
+            out[sid] = (p + value - pos.entry_value - cost, c + cost)
+        return out
 
     def equity(self, md: MarketData, t: int) -> float:
         """Cash plus positions at the raw close (last available close if no bar)."""

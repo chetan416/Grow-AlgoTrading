@@ -60,10 +60,16 @@ RUN_KIND = "BACKTEST"
 @dataclass
 class BacktestResult:
     run_kind: str
+    initial_cash: float
     strategies: list[StrategyIdentity]
     dates: np.ndarray  # sessions simulated
-    equity: np.ndarray  # at each close
+    equity: np.ndarray  # at each close, net of every cost
     cash: np.ndarray
+    costs_cum: np.ndarray  # explicit costs paid up to each close
+    exposure: np.ndarray  # market value of positions at each close
+    traded: np.ndarray  # notional bought and sold at each session's open
+    strategy_pnl: dict[str, np.ndarray]  # net P&L to date per strategy, marked at the close
+    strategy_costs: dict[str, np.ndarray]  # explicit costs to date per strategy
     trades: list[TradeRecord]
     open_positions: dict[str, float]  # symbol -> shares still held at the end
     decisions: list[AllocationDecision]
@@ -120,15 +126,24 @@ class _Run:
 
     def run(self) -> BacktestResult:
         rows = range(self.config.first_row, self.last + 1)
-        equity, cash = np.empty(len(rows)), np.empty(len(rows))
+        n = len(rows)
+        series = {name: np.zeros(n) for name in ("equity", "cash", "costs", "exposure", "traded")}
+        pnl = {sid: np.zeros(n) for sid in self.by_id}
+        costs = {sid: np.zeros(n) for sid in self.by_id}
         for k, t in enumerate(rows):
+            fills_before = len(self.fills)
             self._open(t)
             self._queue_exits(t)
             if t < self.last:
                 self._queue_entries(t)
             self.prev_equity = self.pf.equity(self.md, t)
-            equity[k], cash[k] = self.prev_equity, self.pf.cash
-        return self._result(equity, cash)
+            series["equity"][k], series["cash"][k] = self.prev_equity, self.pf.cash
+            series["costs"][k] = self.pf.costs_paid
+            series["exposure"][k] = self.prev_equity - self.pf.cash
+            series["traded"][k] = sum(f.quantity * f.price for f in self.fills[fills_before:])
+            for sid, (p, c) in self.pf.strategy_pnl(self.md, t).items():
+                pnl[sid][k], costs[sid][k] = p, c
+        return self._result(series, pnl, costs)
 
     # --- open of t ---------------------------------------------------------------
 
@@ -205,7 +220,12 @@ class _Run:
 
     # --- result ------------------------------------------------------------------
 
-    def _result(self, equity: np.ndarray, cash: np.ndarray) -> BacktestResult:
+    def _result(
+        self,
+        series: dict[str, np.ndarray],
+        pnl: dict[str, np.ndarray],
+        costs: dict[str, np.ndarray],
+    ) -> BacktestResult:
         biases = [
             "dividends are not credited (adjusted prices cover splits and bonuses only)",
             "ca_review marks a symbol's whole queried range (M7 K1)",
@@ -216,10 +236,16 @@ class _Run:
         first, final = (d.astype("datetime64[D]").item() for d in (dates[0], dates[-1]))
         return BacktestResult(
             run_kind=RUN_KIND,
+            initial_cash=self.config.initial_cash,
             strategies=[s.identity for s in self.strategies],
             dates=dates,
-            equity=equity,
-            cash=cash,
+            equity=series["equity"],
+            cash=series["cash"],
+            costs_cum=series["costs"],
+            exposure=series["exposure"],
+            traded=series["traded"],
+            strategy_pnl=pnl,
+            strategy_costs=costs,
             trades=self.pf.trades,
             open_positions={sym: p.shares for sym, p in self.pf.positions.items()},
             decisions=self.decisions,
