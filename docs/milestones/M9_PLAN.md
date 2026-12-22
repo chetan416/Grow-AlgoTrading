@@ -1,6 +1,6 @@
 # M9 — Independent Risk Engine: Plan for Approval
 
-> **Status:** **Proposed (2026-12-23), awaiting owner approval.** Decisions D1–D8 in §7. No code is written until they are settled.
+> **Status:** **Approved by the owner (2026-12-23)**, decisions D1–D8 as recommended (§7): daily loss 2 % with automatic clearing at the next session; drawdown soft 8 % (sizes halved), hard 15 % (halt until owner review); exits allowed in a halt except on a reconciliation mismatch.
 > **Scope reminder:** no live trading, no data purchase, no capital amount. Every limit is a fraction of equity, configurable, and audited.
 
 ## 1. Objective
