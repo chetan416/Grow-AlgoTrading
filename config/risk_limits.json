@@ -1,0 +1,62 @@
+{
+  "version": "1.0.0",
+  "approved": "Owner approval of M9_PLAN D1-D8, 2026-12-23",
+  "sources": {
+    "max_position_weight": "G09 #2; ADR-0012 (same as the allocator, checked independently)",
+    "max_risk_per_trade": "G09 #2 (0.5 %-1.0 %); ADR-0012 uses 0.5 %",
+    "min_cash_fraction": "G09 #1 (20 % buffer); ADR-0012",
+    "max_positions": "G09 #6 (10-12 CNC swing positions); ADR-0012",
+    "daily_loss_limit": "G09 #3 (1.5 %-2.0 %); owner D2: 2 %, clears at the next session",
+    "drawdown_soft": "G09 #4 (soft throttle 8 %, sizes halved); owner D2",
+    "drawdown_hard": "G09 #4 (hard halt 12 %-15 %); owner D2: 15 %, halt until owner review",
+    "max_entries_per_strategy_per_day": "Owner D7 (guard, not a trading parameter)",
+    "max_entries_per_day": "Owner D7",
+    "max_limit_deviation": "Owner D7: limit within 10 % of the reference close (fat-finger guard)",
+    "approval_ttl_seconds": "Owner D4 (C-09: intent-bound, single use, short-lived)",
+    "order_window_ist": "NSE pre-open starts 09:00, continuous session ends 15:30 IST; 5 minutes kept clear",
+    "instrument": "Owner D1: NSE cash delivery, EQ series, long only",
+    "strategies": "ADR-0012 budgets; a strategy not listed or disabled gets no approval"
+  },
+  "modes": {
+    "PAPER": {
+      "max_position_weight": 0.10,
+      "max_risk_per_trade": 0.005,
+      "min_cash_fraction": 0.20,
+      "max_positions": 10,
+      "daily_loss_limit": 0.02,
+      "daily_loss_clears_next_session": true,
+      "drawdown_soft": 0.08,
+      "drawdown_soft_size_factor": 0.5,
+      "drawdown_hard": 0.15,
+      "max_entries_per_strategy_per_day": 10,
+      "max_entries_per_day": 20,
+      "max_limit_deviation": 0.10,
+      "approval_ttl_seconds": 60,
+      "order_window_ist": ["09:00", "15:25"],
+      "strategies": {
+        "tf1": {"enabled": true, "max_positions": 5, "max_exposure": 0.5},
+        "vb1": {"enabled": true, "max_positions": 5, "max_exposure": 0.5}
+      }
+    },
+    "LIVE": {
+      "max_position_weight": 0.10,
+      "max_risk_per_trade": 0.005,
+      "min_cash_fraction": 0.20,
+      "max_positions": 10,
+      "daily_loss_limit": 0.02,
+      "daily_loss_clears_next_session": true,
+      "drawdown_soft": 0.08,
+      "drawdown_soft_size_factor": 0.5,
+      "drawdown_hard": 0.15,
+      "max_entries_per_strategy_per_day": 10,
+      "max_entries_per_day": 20,
+      "max_limit_deviation": 0.10,
+      "approval_ttl_seconds": 60,
+      "order_window_ist": ["09:00", "15:25"],
+      "strategies": {
+        "tf1": {"enabled": false, "max_positions": 5, "max_exposure": 0.5},
+        "vb1": {"enabled": false, "max_positions": 5, "max_exposure": 0.5}
+      }
+    }
+  }
+}
