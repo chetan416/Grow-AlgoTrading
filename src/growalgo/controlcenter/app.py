@@ -13,7 +13,7 @@ import contextlib
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -41,6 +41,13 @@ from growalgo.controlcenter.p2_view import (
     research_trials,
     risk_status,
 )
+from growalgo.controlcenter.paper_views import (
+    config_files,
+    job_runs,
+    paper_overview,
+    paper_performance,
+    paper_signals,
+)
 from growalgo.controlcenter.schemas import (
     CONTROL_CENTER_SOURCE,
     ApiError,
@@ -54,10 +61,14 @@ from growalgo.controlcenter.schemas import (
     EventPage,
     EventsResponse,
     HealthResponse,
+    JobRunsResponse,
     MarketDataStatusResponse,
     Meta,
     PaperOrdersResponse,
+    PaperOverviewResponse,
+    PaperPerformanceResponse,
     PaperPortfolioResponse,
+    PaperSignalsResponse,
     ResearchTrialsResponse,
     RiskStatusResponse,
     ServiceCommandRequest,
@@ -143,6 +154,7 @@ class P3Config:
     market_db_path: Path | None = None  # default: next to control.db
     paper_db_path: Path | None = None  # default: <control.db dir>/paper/trading.db
     experiments_db_path: Path | None = None  # default: next to control.db
+    config_dir: Path = Path("config")  # shown read-only on /settings (ADR-0015)
     token: str = field(default_factory=new_session_token)
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
 
@@ -325,10 +337,11 @@ def create_app(config: P3Config) -> FastAPI:  # noqa: PLR0915 - route table in o
                 CredentialStatus(
                     name=n,
                     configured=None,
-                    detail="Unknown: reported by the trading engine (P2), not running yet",
+                    detail="Not needed for paper trading; checked by the live engine (M14)",
                 )
                 for n in CREDENTIAL_NAMES
             ),
+            config_files=config_files(config.config_dir),
         )
         return SettingsResponse(data=view, meta=meta())
 
@@ -391,6 +404,35 @@ def create_app(config: P3Config) -> FastAPI:  # noqa: PLR0915 - route table in o
     @app.get(f"{API}/risk/status", response_model=RiskStatusResponse)
     def risk_status_view() -> RiskStatusResponse:
         return RiskStatusResponse(data=risk_status(paper), meta=meta())
+
+    def p1_latest() -> date | None:
+        days = market.accepted_dates()
+        return days[-1] if days else None
+
+    def expected_session() -> date | None:
+        try:
+            return calendar.expected_latest(config.clock())
+        except Exception:  # noqa: BLE001 - an unknown calendar year: no data alert
+            return None
+
+    @app.get(f"{API}/paper/overview", response_model=PaperOverviewResponse)
+    def paper_overview_view() -> PaperOverviewResponse:
+        data = paper_overview(
+            paper, now=config.clock(), p1_latest=p1_latest(), expected=expected_session()
+        )
+        return PaperOverviewResponse(data=data, meta=meta())
+
+    @app.get(f"{API}/paper/signals", response_model=PaperSignalsResponse)
+    def paper_signals_view() -> PaperSignalsResponse:
+        return PaperSignalsResponse(data=paper_signals(paper), meta=meta())
+
+    @app.get(f"{API}/paper/performance", response_model=PaperPerformanceResponse)
+    def paper_performance_view() -> PaperPerformanceResponse:
+        return PaperPerformanceResponse(data=paper_performance(paper, trials), meta=meta())
+
+    @app.get(f"{API}/health/jobs", response_model=JobRunsResponse)
+    def job_runs_view() -> JobRunsResponse:
+        return JobRunsResponse(data=job_runs(paper, config.clock()), meta=meta())
 
     @app.get(f"{API}/research/trials", response_model=ResearchTrialsResponse)
     def research_trials_view() -> ResearchTrialsResponse:

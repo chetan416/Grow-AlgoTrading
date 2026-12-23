@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue
 
 from growalgo.domain.modes import TradingMode
 from growalgo.observability.events import EventEnvelope
@@ -151,6 +151,12 @@ class CredentialStatus(_Model):
     detail: str
 
 
+class ConfigFileView(_Model):
+    path: str
+    sha256: str
+    content: dict[str, JsonValue] = Field(description="The file as stored; config holds no secrets")
+
+
 class SettingsView(_Model):
     editable: Literal[False] = False
     mode: TradingMode
@@ -162,6 +168,9 @@ class SettingsView(_Model):
     min_free_disk_gb: float
     max_swap_used_gb: float
     credentials: tuple[CredentialStatus, ...]
+    config_files: tuple[ConfigFileView, ...] = Field(
+        default=(), description="The versioned config in force, read-only (ADR-0015)"
+    )
 
 
 class SettingsResponse(_Model):
@@ -487,6 +496,161 @@ class ResearchTrialsResponse(_Model):
     meta: Meta
 
 
+# --- M11: overview, job runs, signals, performance ---------------------------------
+
+JobStatusName = Literal["OK", "BLOCKED", "FAILED", "RUNNING", "DID_NOT_FINISH"]
+JOB_MEMORY_BUDGET_MB = 1024.0  # ADR-0014 as amended 2026-12-23
+
+
+class JobRunView(_Model):
+    run_id: str
+    job: Literal["evening", "morning"]
+    started_at: AwareDatetime
+    ended_at: AwareDatetime | None
+    status: JobStatusName = Field(
+        description="DID_NOT_FINISH: started, never ended, and older than a job can take"
+    )
+    detail: str = Field(description="The recorded exit status, e.g. 'FAILED: ValueError'")
+    duration_s: float | None
+    peak_rss_mb: float | None
+    over_budget: bool = Field(description="Peak memory above the 1 GB paper-job budget")
+
+
+class JobRuns(_Model):
+    simulated: Literal[True] = True
+    source: PaperSource
+    budget_mb: float = JOB_MEMORY_BUDGET_MB
+    items: tuple[JobRunView, ...] = Field(description="Newest first")
+
+
+class JobRunsResponse(_Model):
+    data: JobRuns
+    meta: Meta
+
+
+class AlertView(_Model):
+    level: Literal["INFO", "WARN", "ERROR"]
+    code: str
+    message: str
+
+
+class PaperOverview(_Model):
+    simulated: Literal[True] = True
+    source: PaperSource
+    capital_inr: float | None
+    as_of: date | None = Field(description="The session close the numbers are from")
+    equity: float | None
+    cash: float | None
+    net_return: float | None
+    gross_return: float | None
+    day_change: float | None = Field(description="Equity change from the previous close")
+    drawdown: float | None = Field(description="Paper equity's fall from its own peak, 0..1")
+    open_positions: int
+    lockout: LockoutStateName
+    exits_allowed: bool | None
+    last_evening: date | None
+    last_evening_at: AwareDatetime | None
+    last_morning: date | None
+    last_morning_at: AwareDatetime | None
+    p1_latest: date | None = Field(description="Latest session P1 has stored")
+    jobs: tuple[JobRunView, ...] = Field(description="The last run of each job")
+    alerts: tuple[AlertView, ...]
+
+
+class PaperOverviewResponse(_Model):
+    data: PaperOverview
+    meta: Meta
+
+
+class DeclinedView(_Model):
+    strategy_id: str
+    symbol: str
+    decision: str = Field(description="The allocator's reason, e.g. STRATEGY_MAX_POSITIONS")
+    detail: str
+
+
+class SignalDayView(_Model):
+    signal_session: date = Field(description="The close the strategies decided at")
+    for_session: date | None = Field(description="The session the orders were for")
+    proposals: tuple[PaperOrderView, ...]
+    declined: tuple[DeclinedView, ...]
+
+
+class PaperSignals(_Model):
+    simulated: Literal[True] = True
+    source: PaperSource
+    days: tuple[SignalDayView, ...] = Field(description="Newest first, at most 30 sessions")
+
+
+class PaperSignalsResponse(_Model):
+    data: PaperSignals
+    meta: Meta
+
+
+class CurvePointView(_Model):
+    session: date
+    equity: float
+    drawdown: float = Field(description="Fall from the running peak, 0..1")
+    costs_cum: float
+
+
+class ClosedTradeView(_Model):
+    strategy_id: str
+    symbol: str
+    entry_session: date
+    exit_session: date
+    net_pnl: float
+    costs: float
+    gross_pnl: float
+
+
+class StrategyPerformanceView(_Model):
+    strategy_id: str
+    closed_trades: int
+    insufficient_sample: bool = Field(description="Fewer than 30 closed trades: ratios withheld")
+    win_rate: float | None
+    expectancy: float | None = Field(description="Mean net P&L per closed trade (INR)")
+    profit_factor: float | None
+    avg_win: float | None
+    avg_loss: float | None
+    realized_net: float = Field(description="Closed trades only, after costs")
+    realized_costs: float
+    total_net: float = Field(description="From the last snapshot: closed and open, after costs")
+    total_costs: float
+
+
+class BacktestContextView(_Model):
+    simulated: Literal[True] = True
+    trial_id: int
+    segment: str
+    first_date: date
+    last_date: date
+    net_total_return: float | None
+    net_sharpe: float | None
+    net_max_drawdown: float | None
+    trades: int | None
+
+
+class PaperPerformance(_Model):
+    simulated: Literal[True] = True
+    source: PaperSource
+    min_sample: int = 30
+    curve: tuple[CurvePointView, ...] = Field(description="Session closes, oldest first")
+    strategies: tuple[StrategyPerformanceView, ...]
+    trades: tuple[ClosedTradeView, ...] = Field(description="Closed trades, newest first")
+    replay_matched: bool | None = Field(description="The last evening's replay check")
+    replay_detail: str
+    backtest: BacktestContextView | None = Field(
+        description="The newest trial on the same strategy versions; context only, BACKTEST"
+    )
+    backtest_note: str
+
+
+class PaperPerformanceResponse(_Model):
+    data: PaperPerformance
+    meta: Meta
+
+
 # --- events / traces / stream --------------------------------------------------------
 
 
@@ -546,5 +710,9 @@ API_MODELS: dict[str, type[BaseModel]] = {
     "paper_orders_response": PaperOrdersResponse,
     "risk_status_response": RiskStatusResponse,
     "research_trials_response": ResearchTrialsResponse,
+    "paper_overview_response": PaperOverviewResponse,
+    "paper_signals_response": PaperSignalsResponse,
+    "paper_performance_response": PaperPerformanceResponse,
+    "job_runs_response": JobRunsResponse,
 }
 """Exported to ``shared/contracts/api/<name>.schema.json``."""

@@ -109,6 +109,17 @@ Adopted from Gemini's list with the decisions in §3. **Implemented in M3.5** (s
 - `/system/status` now reports P2 from the paper records: `NOT_RUNNING` with the last completed evening run (P2 runs as scheduled jobs, ADR-0014), and the paper lockout state instead of `UNKNOWN`.
 - P3 copies `trading.db`'s events into its stream as it does P1's, so paper fills, risk decisions and lockouts appear in Traces & Events.
 
+**Added in M11 (step 3):** four more read-only views. Same rules as above: `mode=ro`, nothing created, missing file reads as "not run yet", `simulated: true`.
+
+- `GET /paper/overview` (`paper_overview_response`): latest close, equity, net return since start, change on the last session, open positions, lockout state, the last run of each job, and alerts. The alerts are `LOCKOUT`, `MORNING_BLOCKED`, `RECONCILIATION_DIFFERENCE`, `JOB_FAILED`, `JOB_DID_NOT_FINISH`, `JOB_MEMORY` (over the 1 GB budget), `WAITING_FOR_DATA` and `EVENING_PENDING`. They come from the records; P3 does not invent them.
+- `GET /paper/signals` (`paper_signals_response`): the last 30 evenings. For each, the proposals with their risk verdicts and the candidates the allocator declined (with the reason).
+- `GET /paper/performance` (`paper_performance_response`): the equity curve with drawdown, closed round trips (gross, costs, net; split-adjusted), and per-strategy stats.
+  - Win rate, expectancy and profit factor are `null` below 30 closed trades (`insufficient_sample: true`).
+  - It also says whether the latest replay matched.
+  - It shows backtest context only from a trial with exactly the same strategy versions. Otherwise `backtest` is `null` and `backtest_note` says why. The note says that a comparison is context, not a verdict.
+- `GET /health/jobs` (`job_runs_response`): the newest job runs with `OK`, `BLOCKED`, `FAILED`, `RUNNING`, or `DID_NOT_FINISH` (a START with no END after 15 minutes), and peak memory against the 1024 MB budget.
+- `GET /settings` gains `config_files`: every JSON file under `config/`, with its SHA-256, read-only (ADR-0015). The credentials row now says they are not needed for paper trading.
+
 | Endpoint | Purpose | Backend milestone that makes it real |
 |---|---|---|
 | `GET /system/status` | Mode, session state, process heartbeats, feed age, lockouts | M11 (heartbeats exist from M4) |

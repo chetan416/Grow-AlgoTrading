@@ -1,0 +1,234 @@
+{
+  "$defs": {
+    "JobRunView": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "description": "The recorded exit status, e.g. 'FAILED: ValueError'",
+          "title": "Detail",
+          "type": "string"
+        },
+        "duration_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Duration S"
+        },
+        "ended_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ended At"
+        },
+        "job": {
+          "enum": [
+            "evening",
+            "morning"
+          ],
+          "title": "Job",
+          "type": "string"
+        },
+        "over_budget": {
+          "description": "Peak memory above the 1 GB paper-job budget",
+          "title": "Over Budget",
+          "type": "boolean"
+        },
+        "peak_rss_mb": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Peak Rss Mb"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "started_at": {
+          "format": "date-time",
+          "title": "Started At",
+          "type": "string"
+        },
+        "status": {
+          "description": "DID_NOT_FINISH: started, never ended, and older than a job can take",
+          "enum": [
+            "OK",
+            "BLOCKED",
+            "FAILED",
+            "RUNNING",
+            "DID_NOT_FINISH"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "job",
+        "started_at",
+        "ended_at",
+        "status",
+        "detail",
+        "duration_s",
+        "peak_rss_mb",
+        "over_budget"
+      ],
+      "title": "JobRunView",
+      "type": "object"
+    },
+    "JobRuns": {
+      "additionalProperties": false,
+      "properties": {
+        "budget_mb": {
+          "default": 1024.0,
+          "title": "Budget Mb",
+          "type": "number"
+        },
+        "items": {
+          "description": "Newest first",
+          "items": {
+            "$ref": "#/$defs/JobRunView"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "simulated": {
+          "const": true,
+          "default": true,
+          "title": "Simulated",
+          "type": "boolean"
+        },
+        "source": {
+          "$ref": "#/$defs/PaperSource"
+        }
+      },
+      "required": [
+        "source",
+        "items"
+      ],
+      "title": "JobRuns",
+      "type": "object"
+    },
+    "Meta": {
+      "additionalProperties": false,
+      "properties": {
+        "data_as_of": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Data As Of"
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "is_mock": {
+          "description": "True only for the labelled demo dataset",
+          "title": "Is Mock",
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/$defs/TradingMode"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Cursor"
+        },
+        "stale": {
+          "default": false,
+          "title": "Stale",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "generated_at",
+        "mode",
+        "is_mock"
+      ],
+      "title": "Meta",
+      "type": "object"
+    },
+    "PaperSource": {
+      "additionalProperties": false,
+      "properties": {
+        "available": {
+          "description": "False until the paper jobs have written trading.db",
+          "title": "Available",
+          "type": "boolean"
+        },
+        "detail": {
+          "title": "Detail",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "available",
+        "path",
+        "detail"
+      ],
+      "title": "PaperSource",
+      "type": "object"
+    },
+    "TradingMode": {
+      "description": "Strictly separated operating modes.",
+      "enum": [
+        "RESEARCH",
+        "PAPER",
+        "LIVE"
+      ],
+      "title": "TradingMode",
+      "type": "string"
+    }
+  },
+  "$id": "growalgo/api/job_runs_response.schema.json",
+  "additionalProperties": false,
+  "properties": {
+    "data": {
+      "$ref": "#/$defs/JobRuns"
+    },
+    "meta": {
+      "$ref": "#/$defs/Meta"
+    }
+  },
+  "required": [
+    "data",
+    "meta"
+  ],
+  "title": "JobRunsResponse",
+  "type": "object"
+}

@@ -139,7 +139,17 @@ def paper_portfolio(reader: TradingReader) -> PaperPortfolio:
 
 
 def paper_orders(reader: TradingReader) -> PaperOrders:
-    intents = reader.intents(ORDERS_SHOWN)
+    counts = reader.status_counts()
+    return PaperOrders(
+        source=source(reader),
+        counts=counts,
+        total=sum(counts.values()),
+        items=order_views(reader, reader.intents(ORDERS_SHOWN)),
+    )
+
+
+def order_views(reader: TradingReader, intents: list[Any]) -> tuple[PaperOrderView, ...]:
+    """Intent rows with their status history, risk decision and fills."""
     ids = [r["intent_id"] for r in intents]
     history = reader.status_history(ids)
     decisions = reader.decisions_for(ids)
@@ -185,13 +195,7 @@ def paper_orders(reader: TradingReader) -> PaperOrders:
                 fills=tuple(fills[r["intent_id"]]),
             )
         )
-    counts = reader.status_counts()
-    return PaperOrders(
-        source=source(reader),
-        counts=counts,
-        total=sum(counts.values()),
-        items=tuple(items),
-    )
+    return tuple(items)
 
 
 def lockout_state(reader: TradingReader) -> tuple[LockoutStateName, bool | None, str]:

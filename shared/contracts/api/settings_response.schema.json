@@ -1,5 +1,33 @@
 {
   "$defs": {
+    "ConfigFileView": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "description": "The file as stored; config holds no secrets",
+          "title": "Content",
+          "type": "object"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "sha256": {
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "sha256",
+        "content"
+      ],
+      "title": "ConfigFileView",
+      "type": "object"
+    },
     "CredentialStatus": {
       "additionalProperties": false,
       "properties": {
@@ -32,6 +60,7 @@
       "title": "CredentialStatus",
       "type": "object"
     },
+    "JsonValue": {},
     "Meta": {
       "additionalProperties": false,
       "properties": {
@@ -93,6 +122,15 @@
         "compliance_record_path": {
           "title": "Compliance Record Path",
           "type": "string"
+        },
+        "config_files": {
+          "default": [],
+          "description": "The versioned config in force, read-only (ADR-0015)",
+          "items": {
+            "$ref": "#/$defs/ConfigFileView"
+          },
+          "title": "Config Files",
+          "type": "array"
         },
         "credentials": {
           "items": {

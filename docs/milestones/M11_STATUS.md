@@ -22,3 +22,21 @@
   - a declined candidate recorded once, with the replay still matching;
   - job runs recorded with their outcomes (OK, BLOCKED) and a real memory figure;
   - nothing recorded before paper has started.
+
+## Step 3: the read-only API
+
+- **Four new endpoints:** `/paper/overview`, `/paper/signals`, `/paper/performance` and `/health/jobs`. `/settings` also gains the config files in force. API_CONTRACTS §5 lists them, and the schemas are exported to `shared/contracts/api/`.
+- **The views are built in `controlcenter/paper_views.py`, from the records only:**
+  - Round trips are rebuilt from the simulated fills and the split rescales.
+  - A job whose START has no END after 15 minutes reads "did not finish", never "running".
+  - Ratios are withheld below 30 closed trades.
+  - Backtest context appears only for identical strategy versions.
+- **Tests** (`tests/test_p3_m11.py`, 7):
+  - every view is empty before any run, and no file is created;
+  - a real paper round trip read back. The trade's net equals the ledger's net, the ratios are withheld, and the replay matched;
+  - backtest context only for the same versions;
+  - job states and their alerts (OK over budget, did not finish, running);
+  - a round trip across a 1:5 split;
+  - config file hashes;
+  - the constants agree with the paper code.
+- `make check`: 828 Python tests and 66 frontend tests pass.

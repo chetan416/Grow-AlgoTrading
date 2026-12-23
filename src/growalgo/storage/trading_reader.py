@@ -164,6 +164,76 @@ class TradingReader(_Reader):
             return None
         return date.fromisoformat(rows[0][0]), datetime.fromisoformat(rows[0][1])
 
+    def step_details(self, session: date) -> dict[str, str]:
+        if not self._ok():
+            return {}
+        rows = self.rows(
+            "SELECT step, detail FROM cycle_steps WHERE session = ?", (session.isoformat(),)
+        )
+        return {r["step"]: r["detail"] for r in rows}
+
+    def job_runs(self, limit: int = 50) -> list[sqlite3.Row]:
+        """Paper job runs, newest first: each START with its END (if any)."""
+        if not self._ok():
+            return []
+        return self.rows(
+            "SELECT s.run_id, s.job, s.at AS started_at, e.at AS ended_at, e.exit_status,"
+            " e.peak_rss_mb FROM job_run_events s LEFT JOIN job_run_events e"
+            " ON e.run_id = s.run_id AND e.kind = 'END' WHERE s.kind = 'START'"
+            " ORDER BY s.seq DESC LIMIT ?",
+            (limit,),
+        )
+
+    def declined(self, signal_sessions: list[date]) -> list[sqlite3.Row]:
+        if not signal_sessions or not self._ok():
+            return []
+        marks = ",".join("?" * len(signal_sessions))
+        return self.rows(
+            f"SELECT * FROM declined_candidates WHERE signal_session IN ({marks})"  # noqa: S608 - placeholders only
+            " ORDER BY signal_session DESC, strategy_id, symbol",
+            tuple(d.isoformat() for d in signal_sessions),
+        )
+
+    def signal_sessions(self, limit: int = 30) -> list[date]:
+        """Sessions whose evening proposed or declined anything, newest first."""
+        if not self._ok():
+            return []
+        rows = self.rows(
+            "SELECT signal_date AS d FROM order_intents UNION"
+            " SELECT signal_session AS d FROM declined_candidates ORDER BY d DESC LIMIT ?",
+            (limit,),
+        )
+        if not rows:  # an older file without declined_candidates
+            rows = self.rows(
+                "SELECT DISTINCT signal_date AS d FROM order_intents ORDER BY d DESC LIMIT ?",
+                (limit,),
+            )
+        return [date.fromisoformat(r["d"]) for r in rows]
+
+    def intents_signalled(self, sessions: list[date]) -> list[sqlite3.Row]:
+        if not sessions or not self._ok():
+            return []
+        marks = ",".join("?" * len(sessions))
+        return self.rows(
+            f"SELECT * FROM order_intents WHERE signal_date IN ({marks}) ORDER BY rowid",  # noqa: S608 - placeholders only
+            tuple(d.isoformat() for d in sessions),
+        )
+
+    def fills_with_intents(self) -> list[sqlite3.Row]:
+        """Every fill that moved shares, oldest first, with its intent's facts."""
+        if not self._ok():
+            return []
+        return self.rows(
+            "SELECT f.session, f.quantity, f.price, f.costs, i.side, i.symbol, i.strategy_id,"
+            " i.strategy_version FROM paper_fills f JOIN order_intents i USING (intent_id)"
+            " WHERE f.quantity > 0 ORDER BY f.session, f.fill_id"
+        )
+
+    def rescales(self) -> list[sqlite3.Row]:
+        if not self._ok():
+            return []
+        return self.rows("SELECT symbol, session, ratio FROM position_rescales ORDER BY seq")
+
     # --- risk ------------------------------------------------------------------------
 
     def risk_events(self) -> list[RiskEvent]:
