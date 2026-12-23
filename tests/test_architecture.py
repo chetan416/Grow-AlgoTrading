@@ -73,6 +73,16 @@ RULES: tuple[tuple[str, tuple[str, ...], str], ...] = (
         ),
         "the Control Center API can neither trade nor read credentials",
     ),
+    (
+        # M10 acceptance 7: no code path from paper to the Groww order endpoint.
+        "growalgo.paper",
+        (
+            "growalgo.broker.groww",
+            "growalgo.security.secrets",
+            *NETWORK_AND_CREDENTIAL_LIBS,
+        ),
+        "paper trading has no path to Groww or credentials (M10 acceptance 7)",
+    ),
 )
 
 # Only these packages may import growwapi / call Groww, or load secrets.
@@ -165,6 +175,8 @@ def test_codebase_respects_dependency_rules() -> None:
         ),
         ("growalgo.observability.x", "from growalgo.risk import engine\n", "foundation layer"),
         ("growalgo.features.atr", "from ..broker import port\n", "no adapters"),
+        ("growalgo.paper.jobs", "from growalgo.broker.groww import orders\n", "no path to Groww"),
+        ("growalgo.paper.broker", "import httpx\n", "no path to Groww"),
     ],
 )
 def test_checker_detects_violations(module: str, source: str, expected_fragment: str) -> None:
@@ -179,6 +191,7 @@ def test_checker_detects_violations(module: str, source: str, expected_fragment:
         ("growalgo.broker.groww.auth", "from growalgo.security.secrets import SecretName\n"),
         ("growalgo.strategies.trend", "import numpy as np\nfrom growalgo.features import atr\n"),
         ("growalgo.risk.engine", "from growalgo.portfolio import intents\n"),
+        ("growalgo.paper.broker", "from growalgo.broker.ports import BrokerPort\n"),
     ],
 )
 def test_checker_allows_permitted_imports(module: str, source: str) -> None:

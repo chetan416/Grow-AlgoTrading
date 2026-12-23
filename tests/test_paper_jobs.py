@@ -14,6 +14,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
+import os
 import plistlib
 import shutil
 from datetime import date, datetime, time
@@ -21,9 +22,10 @@ from pathlib import Path
 
 import pytest
 
-from bhav_fixtures import CAL
-from growalgo.backtest.costs import CostSchedule
+from bhav_fixtures import CAL, bhav, good_rows, name_for, row
+from growalgo.backtest.costs import CostSchedule, order_costs
 from growalgo.domain.modes import TradingMode
+from growalgo.domain.trading import Side
 from growalgo.paper import launchd
 from growalgo.paper.__main__ import HistoryPanels, main
 from growalgo.paper.config import PaperSetup, load_paper_setup
@@ -39,6 +41,7 @@ from growalgo.strategies.registry import build
 from storage_env import Env
 from test_engine import BUY_AT, EXIT_AT, Stub, StubConfig, flat, stub_policy
 from test_paper_evening import CAPITAL, ROOT, PanelDays, S, at, day
+from test_surveillance import line, surv_csv
 
 IST_9_05 = time(9, 5)
 
@@ -334,3 +337,82 @@ def test_launchd_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ]  # fmt: skip
     assert m["StartCalendarInterval"] == [{"Hour": 9, "Minute": 2}]
     assert e["WorkingDirectory"] == str(tmp_path.resolve()) and not e["RunAtLoad"]
+
+
+# --- acceptance 1: the hand-computed scenario through P1's interfaces --------------------
+
+
+@pytest.mark.asyncio
+async def test_hand_computed_round_trip_through_p1(
+    tmp_path: Path, schedule: CostSchedule, limits: RiskLimits
+) -> None:
+    """test_engine's known answer, but every bar arrives as a bhavcopy (and a
+    surveillance list) through P1's inbox, history export and the real panel
+    loader; the jobs run morning and evening each session as launchd would."""
+    env = Env(tmp_path / "data")
+    days = CAL.trading_days(date(2026, 12, 1), date(2026, 12, 11))
+    assert len(days) == 9
+    jobs = Jobs(
+        stub_setup(schedule, limits),
+        PaperPaths(env.data),
+        CAL,
+        HistoryPanels(env.data),
+        lambda m: [Stub(StubConfig(version="1.0.0"), m)],
+        Clock(at(days[0], 20, 0)),
+    )
+    clock = jobs.clock
+    assert isinstance(clock, Clock)
+    vol = 1_000_000
+
+    def file_day(t: int) -> None:
+        d = days[t]
+        o = 110.0 if t == EXIT_AT + 1 else 100.0
+        rows = [
+            # a normal range: a bar with open = high = low = close reads as frozen (LOCKED)
+            row("AAA", o, max(o, 101.0), 99.0, 100.0, 100.0, vol, d=d),
+            row("BBB", 100.0, 101.0, 99.0, 100.0, 100.0, vol, d=d),
+            *good_rows(120, d),
+        ]
+        env.now = at(d, 20, 0)
+        for name, data in (
+            (name_for(d), bhav(rows)),
+            (f"REG1_IND{d:%d%m%y}.csv", surv_csv([line("AAA"), line("BBB"), line(f"DAY{t}")])),
+        ):
+            p = env.paths.inbox / name
+            p.write_bytes(data)
+            os.utime(p, (1_000_000_000, 1_000_000_000))
+        results = env.proc.process_all()
+        assert all(r.status == "ACCEPTED" for r in results), [(r.status, r.detail) for r in results]
+        env.exporter.sync()
+
+    jobs.start(days[0])
+    for t in range(len(days)):
+        if t > 0:
+            clock.now = at(days[t], 9, 5)
+            await jobs.morning()
+        file_day(t)
+        clock.now = at(days[t], 20, 0)
+        [rep] = (await jobs.evening()).reports
+        assert rep.clean, rep.replay.unexplained if rep.replay else rep.reconciliation
+
+    led = ledger(jobs)
+    (buy, _), (sell, _) = led.fills()
+    assert (buy.session, buy.quantity, sell.session, sell.quantity) == (
+        days[BUY_AT + 1], 999, days[EXIT_AT + 1], 999,
+    )  # fmt: skip
+    assert buy.price == pytest.approx(100.10) and sell.price == pytest.approx(110 * 0.999)
+    assert buy.costs == pytest.approx(
+        order_costs(schedule, Side.BUY, 999 * 100.10, buy.session).total
+    )
+    assert sell.costs == pytest.approx(
+        order_costs(schedule, Side.SELL, 999 * 110 * 0.999, sell.session).total
+    )
+    last = led.snapshots()[-1]
+    gross = 999 * (110 * 0.999 - 100.10)
+    assert last.costs_cum == pytest.approx(buy.costs + sell.costs, abs=0.01)
+    assert last.equity - CAPITAL == pytest.approx(gross - last.costs_cum, abs=0.01)  # net
+    assert last.strategy_pnl["stub"][0] == pytest.approx(gross - last.costs_cum, abs=0.01)
+    full = [S.PROPOSED, S.RISK_APPROVED, S.SUBMITTING, S.SUBMITTED, S.FILLED]
+    assert [[s for s, _ in led.history(r.intent.intent_id)] for r in led.intents()] == [full, full]
+    replay = jobs.replay()
+    assert replay is not None and replay.matched and replay.compared["fills"] == 2

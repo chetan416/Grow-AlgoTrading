@@ -1,6 +1,22 @@
 # M10 — Paper trading (status)
 
-> **Status:** In progress. Plan [M10_PLAN.md](M10_PLAN.md), approved 2026-12-23 (D1–D10). **Paper capital (D3) not yet set.**
+> **Status:** Build complete (steps 0–6, 2026-12-23). **The operational gate (criterion 11, D7) has not started**: it needs the owner's backfill, the verified 2027 calendar and paper capital (D3). Plan [M10_PLAN.md](M10_PLAN.md), approved 2026-12-23 (D1–D10).
+
+## Acceptance criteria (M10_PLAN §8)
+
+| # | Criterion | Status | Evidence |
+|---|---|---|---|
+| 1 | Hand-built scenario through P1's interfaces, matching hand-computed intents, decisions, fills, costs, snapshots | **Met** | `test_paper_jobs::test_hand_computed_round_trip_through_p1`: 9 sessions of bhavcopies and surveillance lists through P1's inbox, history export and the real panel loader. Result: 999 shares bought at 100.10, sold at 109.89, costs per the schedule, gross = net + costs |
+| 2 | Replay reproduces it exactly and detects an injected difference | **Met** | the same test (replay matched, 2 fills); `test_paper_evening::test_replay_detects_an_injected_difference` |
+| 3 | Intent persisted before submission; injected faults never send twice | **Met** | step 3 tests (not sent, rejected, accepted-then-timeout) |
+| 4 | Killed at a step boundary, the next run completes with no duplicate or gap | **Met** | `test_reruns_and_interrupted_runs_write_nothing_twice`, `test_a_job_killed_mid_evening_is_finished_by_the_next`. Every evening step is idempotent by `intent_id` and `cycle_steps` |
+| 5 | Lockout, resume and cancel-pending from `control.db` applied at the next run, audited | **Met** | `tests/test_paper_commands.py` |
+| 6 | Late morning MISSED; missing data stalls; unverified year refused; each with a recorded reason | **Met** | `test_a_late_morning_is_missed…`, `test_a_stall_is_recorded_and_resumes`, `test_cycles_refuse_what_they_cannot_run`, the CLI refusal test |
+| 7 | Every fill and snapshot labelled simulated; no code path from paper to the Groww order endpoint | **Met** | `simulated` on every paper record and contract; new architecture rule: `growalgo.paper` may not import `broker.groww`, secrets or network libraries (`test_architecture.py`) |
+| 8 | P&L reconciles: snapshots = fold of fills and costs; gross = net + costs | **Met** | the nightly self-reconciliation step, and the round-trip tests |
+| 9 | Each run within the P2 memory target (≤ 600 MB) on the owner's real one-year panel | **Not met** | evening ~660–680 MB, morning ~570 MB, measured on the synthetic backfill copy (the real panel doesn't exist yet). Owner decision open: amend the target to 1 GB, or keep optimising |
+| 10 | `make check` green | **Met** | 819 Python, 66 frontend tests |
+| 11 | D7 operational gate (20 sessions) | **Not started** | needs the owner actions below |
 
 ## Step 0: backfill check (D10)
 
