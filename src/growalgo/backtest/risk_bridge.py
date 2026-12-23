@@ -13,6 +13,15 @@ What a backtest cannot know is fed as an explicit assumption and reported:
 - approvals are not persisted (no ``trading.db``): the decision is used directly.
 
 The mode is RESEARCH, which uses the PAPER limits.
+
+**Replay of paper trading (M10_PLAN §3.4).** Paper records operational facts a
+backtest cannot know: operator lockouts and resumes, health lockouts (stale
+data, broker, reconciliation). Given as ``external_events``, each stamped with
+the session whose decisions it preceded, they are applied just before that
+session's risk checks, so the replay faces the lockouts paper faced. Everything
+else (marks, daily-loss and hard-drawdown lockouts) is recomputed and compared.
+``next_session`` is the trading day after the panel's last row, so the last
+close can decide orders as paper's evening does.
 """
 
 from __future__ import annotations
@@ -30,6 +39,7 @@ from growalgo.domain.trading import Side
 from growalgo.risk.gateway import decide, size_factor
 from growalgo.risk.limits import RiskLimits
 from growalgo.risk.lockout import (
+    Cause,
     EventKind,
     RiskEvent,
     RiskState,
@@ -54,6 +64,8 @@ from growalgo.strategies.market import MarketData
 IST = ZoneInfo("Asia/Kolkata")
 SUBMIT_AT = time(9, 15)  # orders for a session are decided at its open
 
+EXTERNAL_CAUSES = frozenset({Cause.OPERATOR, Cause.STALE_DATA, Cause.BROKER, Cause.RECONCILIATION})
+
 ASSUMPTIONS = (
     "risk gateway inputs assumed healthy in the backtest: broker connected,"
     " reconciliation matched, market data current (M9 D5)"
@@ -64,13 +76,31 @@ ASSUMPTIONS = (
 class BacktestRisk:
     limits: RiskLimits
     config_hash: str
+    next_session: date | None = None  # the trading day after the panel's last row
+    external_events: tuple[RiskEvent, ...] = ()  # recorded by paper; each has ``session``
+
+    def __post_init__(self) -> None:
+        for e in self.external_events:
+            if e.session is None or not is_external(e):
+                raise ValueError(f"not an external risk event with a session: {e}")
+
+
+def is_external(e: RiskEvent) -> bool:
+    """Events a backtest cannot produce itself: operator actions and health lockouts."""
+    if e.kind is EventKind.MARK:
+        return False
+    if e.actor == "operator" or e.kind is EventKind.PEAK_RESET:
+        return True
+    return e.cause in EXTERNAL_CAUSES
 
 
 class PanelCalendar:
-    """Every panel date is a trading day; nothing else is."""
+    """Every panel date is a trading day, and ``extra`` (the session after it); nothing else."""
 
-    def __init__(self, dates: np.ndarray) -> None:
+    def __init__(self, dates: np.ndarray, extra: date | None = None) -> None:
         self._days = {d.astype("datetime64[D]").item() for d in dates}
+        if extra is not None:
+            self._days.add(extra)
 
     def is_trading_day(self, d: date) -> bool:
         return d in self._days
@@ -110,10 +140,14 @@ class RiskLedger:
 class RiskBridge:
     def __init__(self, md: MarketData, risk: BacktestRisk) -> None:
         self.md, self.risk = md, risk
-        self.calendar = PanelCalendar(md.dates)
+        self.calendar = PanelCalendar(md.dates, risk.next_session)
         self.ledger = RiskLedger()
         self.state = RiskState()
         self.approved_ids: set[str] = set()
+        self._external: dict[date, list[RiskEvent]] = {}
+        for e in risk.external_events:
+            if e.session is not None:  # always: checked by BacktestRisk
+                self._external.setdefault(e.session, []).append(e)
 
     def _append(self, events: list[RiskEvent]) -> None:
         if events:
@@ -124,7 +158,13 @@ class RiskBridge:
         """The session orders decided at the close of row ``t`` are for."""
         if t + 1 < len(self.md.dates):
             return _day(self.md.dates[t + 1])
+        if self.risk.next_session is not None:
+            return self.risk.next_session
         return _day(self.md.dates[t]) + timedelta(days=1)
+
+    def before_decisions(self, t: int) -> None:
+        """Apply the recorded external events that preceded the next session's checks."""
+        self._append(self._external.pop(self.session_of(t), []))
 
     def close(self, t: int, equity: float) -> None:
         """Record the close of row ``t``, then open the next session's lockout state."""

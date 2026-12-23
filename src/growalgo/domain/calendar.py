@@ -65,6 +65,12 @@ class NseCalendar:
             d -= timedelta(days=1)
         return d
 
+    def next_trading_day(self, d: date) -> date:
+        d += timedelta(days=1)
+        while not self.is_trading_day(d):
+            d += timedelta(days=1)
+        return d
+
     def expected_latest(self, now: datetime) -> date:
         """The most recent trading day whose bhavcopy should exist by ``now``."""
         local = now.astimezone(IST)

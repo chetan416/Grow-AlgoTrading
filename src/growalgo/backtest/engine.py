@@ -4,12 +4,23 @@ It calls the same strategy and allocation code that paper trading will use.
 Each panel row ``t`` is one session:
 
 1. **Open of t.** Apply corporate actions to held shares (an ex-date moves the
-   raw price), then execute the orders decided at the close of ``t-1``: exits
-   first, entries second. An exit sells every share held *now*. Entries that
-   cannot fill are cancelled; exits that cannot fill carry over.
-2. **Close of t.** Check exits for every position, collect entry candidates
-   from each strategy, run the shared allocator on the book, queue the orders
-   for the next open, record equity.
+   raw price), then execute the orders sent for this open: exits first,
+   entries second. Entries that cannot fill are cancelled.
+2. **Close of t.** Ask each strategy about the positions it holds, size entry
+   candidates with the shared allocator, then pass every order through risk
+   (when the run has a gateway) and send the approved ones for the next open.
+   Record equity.
+
+**An exit, once decided, stands until the shares are sold** (M10 step 4). Each
+close re-issues it as a new order for the shares then held, with a new risk
+check, as paper trading must (an approval is good for one order and one
+session). It is not asked of the strategy again. Its quantity is fixed at the
+close; an exit that fills partly, or not at all, is re-issued at the next close.
+
+Every order decided is kept in ``proposals`` with risk's verdict and whether it
+was sent. ``BacktestConfig.not_sent`` lists orders paper trading decided but
+never sent (a missed morning, a broker refusal): the replay check (M10_PLAN
+§3.4) feeds them back so the engine follows the same path.
 
 Nothing decided at the close of ``t`` sees row ``t+1``; it only enters through
 the fills, which happen at that open. Everything produced is simulated and
@@ -24,7 +35,7 @@ import math
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 
 import numpy as np
 
@@ -48,9 +59,9 @@ from growalgo.portfolio.allocation import (
     allocate,
 )
 from growalgo.risk.model import Holding as RiskHolding
-from growalgo.risk.model import PendingEntry
+from growalgo.risk.model import OrderIntent, PendingEntry
 from growalgo.strategies.base import (
-    EntryCandidate,
+    ExitReason,
     OpenPosition,
     Strategy,
     StrategyIdentity,
@@ -68,10 +79,26 @@ class BacktestConfig:
     last_row: int | None = None
     # None: no risk gateway (M8 behaviour). Set: every order passes growalgo.risk (M9 D5).
     risk: BacktestRisk | None = None
+    # Intent IDs decided but never sent in paper trading (replay only; M10_PLAN §3.4).
+    not_sent: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         if not self.initial_cash > 0:
             raise ValueError("initial_cash must be positive")
+        if self.not_sent and self.risk is None:
+            raise ValueError("not_sent is for replaying paper trading, which always has risk")
+
+
+@dataclass(frozen=True, slots=True)
+class Proposal:
+    """An order decided at the close of ``decided``, risk's verdict, and whether it was
+    sent for the next open. Simulated."""
+
+    decided: np.datetime64
+    intent_id: str
+    order: SimOrder
+    approved: bool  # True when the run has no gateway
+    sent: bool
 
 
 RUN_KIND = "BACKTEST"
@@ -99,6 +126,7 @@ class BacktestResult:
     unverified_costs: dict[str, str]
     known_biases: list[str] = field(default_factory=list)
     risk: RiskLedger | None = None  # None when the run had no risk gateway
+    proposals: list[Proposal] = field(default_factory=list)
     simulated: bool = True
 
     @property
@@ -140,8 +168,10 @@ class _Run:
         self.pf = SimPortfolio(
             config.initial_cash, schedule, cost_multiplier=config.fill_rules.cost_stress
         )
-        self.entries: list[SimOrder] = []
-        self.exits: dict[str, SimOrder] = {}
+        self.entries: list[SimOrder] = []  # sent for the next open
+        self.sells: list[SimOrder] = []  # sent for the next open
+        self.exits: dict[str, tuple[ExitReason, ...]] = {}  # decided, until the shares are sold
+        self.proposals: list[Proposal] = []
         self.decisions: list[AllocationDecision] = []
         self.fills: list[SimFill] = []
         self.unchecked: Counter[Unchecked] = Counter()
@@ -161,10 +191,7 @@ class _Run:
             self.prev_equity_at_close = self.pf.equity(self.md, t)
             if self.risk is not None:  # the close of t, before orders for t+1 are decided
                 self.risk.close(t, self.prev_equity_at_close)
-            if t + 1 < len(self.md.dates):  # the panel's last row has no next open
-                self._queue_exits(t)
-            if t < self.last:
-                self._queue_entries(t)
+            self._close(t)
             self.prev_equity = self.pf.equity(self.md, t)
             series["equity"][k], series["cash"][k] = self.prev_equity, self.pf.cash
             series["costs"][k] = self.pf.costs_paid
@@ -178,13 +205,19 @@ class _Run:
 
     def _open(self, t: int) -> None:
         self.pf.apply_corporate_actions(self.md, t)
-        for sym, pending in list(self.exits.items()):
-            order = _with_quantity(pending, math.floor(self.pf.positions[sym].shares + 1e-9))
-            f = fill_order(self.md, order, t, self.config.fill_rules)
+        for sent in self.sells:
+            sym = sent.symbol
+            # The quantity was fixed at the close; a split since then leaves the
+            # extra shares held, and the exit is re-issued for them.
+            held = math.floor(self.pf.positions[sym].shares + 1e-9)
+            f = fill_order(
+                self.md, _with_quantity(sent, min(sent.quantity, held)), t, self.config.fill_rules
+            )
             self.fills.append(f)
             self.pf.apply(self.md, f, t)
             if sym not in self.pf.positions:
-                del self.exits[sym]  # sold; otherwise it carries over to the next open
+                del self.exits[sym]  # sold; otherwise re-issued at this close
+        self.sells = []
         cap = self.config.policy.max_weight * self.prev_equity
         for order in self.entries:
             f = fill_order(self.md, order, t, self.config.fill_rules, max_notional=cap)
@@ -194,10 +227,28 @@ class _Run:
 
     # --- close of t --------------------------------------------------------------
 
-    def _queue_exits(self, t: int) -> None:
+    def _close(self, t: int) -> None:
+        """Decide at the close of ``t``; risk checks after the recorded external
+        events that preceded the next session's checks (replay only)."""
+        has_next = t + 1 < len(self.md.dates) or self.final
+        if has_next:  # the panel's last row has no next open, unless the session is known
+            self._decide_exits(t)
+        sized = self._size_entries(t) if has_next and (t < self.last or self.final) else []
+        if self.risk is not None:
+            self.risk.before_decisions(t)
+        if has_next:
+            self._send_exits(t)
+        self._send_entries(t, sized)
+
+    @property
+    def final(self) -> bool:
+        """True when the session after the panel's last row is known (paper replay)."""
+        return self.config.risk is not None and self.config.risk.next_session is not None
+
+    def _decide_exits(self, t: int) -> None:
         for sym, pos in self.pf.positions.items():
             if sym in self.exits:
-                continue
+                continue  # decided earlier: stands until sold
             strategy = self.by_id[pos.identity.strategy_id]
             check = strategy.check_exit(
                 OpenPosition(pos.identity.strategy_id, sym, pos.signal_date, pos.entry_date), t
@@ -205,23 +256,51 @@ class _Run:
             if check.unchecked is not None:
                 self.unchecked[check.unchecked] += 1
             if check.exit is not None:
-                if not self._exit_approved(t, sym):
-                    continue  # re-checked at the next close
-                self.exits[sym] = SimOrder(
-                    pos.identity,
-                    sym,
-                    Side.SELL,
-                    max(1, math.floor(pos.shares + 1e-9)),
-                    self.md.dates[t],
-                    strategy.slippage_bps_per_side,
-                    None,
-                    check.exit.reasons,
-                )
+                self.exits[sym] = check.exit.reasons
 
-    def _queue_entries(self, t: int) -> None:
+    def _send_exits(self, t: int) -> None:
+        for sym, reasons in self.exits.items():
+            pos = self.pf.positions[sym]
+            ident = pos.identity
+            order = SimOrder(
+                ident,
+                sym,
+                Side.SELL,
+                max(1, math.floor(pos.shares + 1e-9)),
+                self.md.dates[t],
+                self.by_id[ident.strategy_id].slippage_bps_per_side,
+                None,
+                reasons,
+            )
+            intent = exit_intent(
+                strategy_id=ident.strategy_id,
+                version=ident.version,
+                config_hash=ident.config_hash,
+                symbol=sym,
+                shares=pos.shares,
+                reference_price=last_close(self.md, sym, t),
+                signal=_day(self.md.dates[t]),
+                session=self._session_of(t),
+            )
+            if self._record(t, intent, order, self._exit_approved(t, intent)):
+                self.sells.append(order)
+
+    def _record(self, t: int, intent: OrderIntent, order: SimOrder, approved: bool) -> bool:
+        sent = approved and intent.intent_id not in self.config.not_sent
+        self.proposals.append(Proposal(self.md.dates[t], intent.intent_id, order, approved, sent))
+        return sent
+
+    def _session_of(self, t: int) -> date:
+        if self.risk is not None:
+            return self.risk.session_of(t)
+        if t + 1 < len(self.md.dates):
+            return _day(self.md.dates[t + 1])
+        return _day(self.md.dates[t]) + timedelta(days=1)
+
+    def _size_entries(self, t: int) -> list[AllocationDecision]:
         candidates = [c for s in self.strategies for c in s.entries(t)]
         if not candidates:
-            return
+            return []
         book = Book(
             cash=self.pf.cash,
             holdings=tuple(
@@ -234,23 +313,36 @@ class _Run:
         )
         today = allocate(candidates, book, self._policy(t))
         self.decisions.extend(today)
+        return [d for d in today if d.accepted]
+
+    def _send_entries(self, t: int, accepted: list[AllocationDecision]) -> None:
         batch = _Batch()
-        for d in today:
-            if d.accepted:
-                c = d.candidate
-                if not self._entry_approved(t, d.shares, c, batch):
-                    continue
-                self.entries.append(
-                    SimOrder(
-                        c.identity,
-                        c.symbol,
-                        Side.BUY,
-                        d.shares,
-                        c.signal_date,
-                        self.by_id[c.identity.strategy_id].slippage_bps_per_side,
-                        c.max_entry_price,
-                    )
-                )
+        for d in accepted:
+            c = d.candidate
+            ident = c.identity
+            order = SimOrder(
+                ident,
+                c.symbol,
+                Side.BUY,
+                d.shares,
+                c.signal_date,
+                self.by_id[ident.strategy_id].slippage_bps_per_side,
+                c.max_entry_price,
+            )
+            intent = entry_intent(
+                strategy_id=ident.strategy_id,
+                version=ident.version,
+                config_hash=ident.config_hash,
+                symbol=c.symbol,
+                quantity=d.shares,
+                reference_price=c.ref_price,
+                limit=c.max_entry_price,
+                stop_pct=c.stop_pct,
+                signal=_day(c.signal_date),
+                session=self._session_of(t),
+            )
+            if self._record(t, intent, order, self._entry_approved(t, intent, batch)):
+                self.entries.append(order)
 
     # --- risk gateway (M9 D5) -----------------------------------------------------
 
@@ -267,12 +359,7 @@ class _Run:
             pending=(),
             entries_today={},
         )
-        f = self.risk.size_factor(context)
-        if f >= 1:
-            return policy
-        return dataclasses.replace(
-            policy, max_weight=policy.max_weight * f, risk_per_trade=policy.risk_per_trade * f
-        )
+        return scaled_policy(policy, self.risk.size_factor(context))
 
     def _risk_holdings(self, t: int) -> tuple[RiskHolding, ...]:
         return tuple(
@@ -285,21 +372,9 @@ class _Run:
             for sym, p in self.pf.positions.items()
         )
 
-    def _exit_approved(self, t: int, sym: str) -> bool:
+    def _exit_approved(self, t: int, intent: OrderIntent) -> bool:
         if self.risk is None:
             return True
-        pos = self.pf.positions[sym]
-        ident = pos.identity
-        intent = exit_intent(
-            strategy_id=ident.strategy_id,
-            version=ident.version,
-            config_hash=ident.config_hash,
-            symbol=sym,
-            shares=pos.shares,
-            reference_price=last_close(self.md, sym, t),
-            signal=_day(self.md.dates[t]),
-            session=self.risk.session_of(t),
-        )
         context = self.risk.context(
             t,
             equity=self.prev_equity_at_close,
@@ -310,22 +385,9 @@ class _Run:
         )
         return self.risk.check(intent, context)
 
-    def _entry_approved(self, t: int, shares: int, c: EntryCandidate, batch: _Batch) -> bool:
+    def _entry_approved(self, t: int, intent: OrderIntent, batch: _Batch) -> bool:
         if self.risk is None:
             return True
-        ident = c.identity
-        intent = entry_intent(
-            strategy_id=ident.strategy_id,
-            version=ident.version,
-            config_hash=ident.config_hash,
-            symbol=c.symbol,
-            quantity=shares,
-            reference_price=c.ref_price,
-            limit=c.max_entry_price,
-            stop_pct=c.stop_pct,
-            signal=_day(c.signal_date),
-            session=self.risk.session_of(t),
-        )
         context = self.risk.context(
             t,
             equity=self.prev_equity_at_close,
@@ -336,10 +398,9 @@ class _Run:
         )
         if not self.risk.check(intent, context):
             return False
-        batch.pending.append(
-            PendingEntry(intent.intent_id, c.symbol, ident.strategy_id, intent.notional)
-        )
-        batch.per_strategy[ident.strategy_id] = batch.per_strategy.get(ident.strategy_id, 0) + 1
+        sid = intent.strategy_id
+        batch.pending.append(PendingEntry(intent.intent_id, intent.symbol, sid, intent.notional))
+        batch.per_strategy[sid] = batch.per_strategy.get(sid, 0) + 1
         return True
 
     # --- result ------------------------------------------------------------------
@@ -381,7 +442,17 @@ class _Run:
             unverified_costs=self.schedule.unverified(first, final),
             known_biases=biases,
             risk=self.risk.ledger if self.risk is not None else None,
+            proposals=self.proposals,
         )
+
+
+def scaled_policy(policy: AllocationPolicy, factor: float) -> AllocationPolicy:
+    """The allocation policy sized by the factor risk publishes (shared with paper)."""
+    if factor >= 1:
+        return policy
+    return dataclasses.replace(
+        policy, max_weight=policy.max_weight * factor, risk_per_trade=policy.risk_per_trade * factor
+    )
 
 
 def _with_quantity(order: SimOrder, quantity: int) -> SimOrder:

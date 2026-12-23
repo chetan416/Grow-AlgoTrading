@@ -123,21 +123,35 @@ def market_data_from_columns(columns: Mapping[str, ArrayLike]) -> MarketData:
     """
     series = np.asarray(columns["series"], dtype=np.str_)
     keep = series == "EQ"
-    d = np.asarray(columns["trade_date"], dtype="datetime64[D]")[keep]
     s = np.asarray(columns["symbol"], dtype=np.str_)[keep]
-    dates, di = np.unique(d, return_inverse=True)
     symbols, si = np.unique(s, return_inverse=True)
+    kept = {k: np.asarray(v)[keep] for k, v in columns.items() if k not in ("symbol", "series")}
+    return market_data_from_codes(symbols, si, kept)
+
+
+def market_data_from_codes(
+    symbols: NDArray[np.str_], codes: ArrayLike, columns: Mapping[str, ArrayLike]
+) -> MarketData:
+    """EQ rows -> a MarketData, with each row's symbol given as an index into the
+    sorted, unique ``symbols`` (the panel loader gets them from Arrow without
+    making a Python string per row). ``columns`` as for ``market_data_from_columns``,
+    without ``symbol`` and ``series``."""
+    si = np.asarray(codes, dtype=np.int64)
+    if len(symbols) > 1 and not bool(np.all(symbols[1:] > symbols[:-1])):
+        raise ValueError("symbols must be sorted and unique")
+    d = np.asarray(columns["trade_date"], dtype="datetime64[D]")
+    dates, di = np.unique(d, return_inverse=True)
     flat = di * len(symbols) + si
     if len(np.unique(flat)) != len(flat):
         raise ValueError("duplicate EQ rows for one (date, symbol)")
 
     def panel(name: str) -> F64:
         out = np.full((len(dates), len(symbols)), np.nan)
-        out[di, si] = np.asarray(columns[name], dtype=np.float64)[keep]
+        out[di, si] = np.asarray(columns[name], dtype=np.float64)
         return out
 
     review = np.zeros((len(dates), len(symbols)), dtype=np.bool_)
-    review[di, si] = np.asarray(columns["ca_review"], dtype=np.bool_)[keep]
+    review[di, si] = np.asarray(columns["ca_review"], dtype=np.bool_)
     return MarketData(
         dates=dates,
         symbols=symbols,

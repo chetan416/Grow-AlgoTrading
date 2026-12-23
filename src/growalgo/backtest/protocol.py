@@ -97,7 +97,7 @@ def _run(  # noqa: PLR0913 - one registered run
         # the fill log are summarised above; a protocol holds dozens of runs, so
         # keeping them would cost GBs at full scale. Trades and equity stay.
         risk = result.risk.compact() if result.risk is not None else None
-        result = replace(result, decisions=[], fills=[], risk=risk)
+        result = replace(result, decisions=[], fills=[], risk=risk, proposals=[])
     return TrialRun(trial, segment, result, summary, trial_id)
 
 

@@ -26,7 +26,7 @@
 - **`execution/lifecycle.py`:** the intent states and the legal moves between them. An illegal move is refused before anything is written, so for example nothing can be submitted without an approval, and an unknown outcome is never resent.
 - **`paper/book.py`:** the portfolio is a fold of fills and rescales, booked through the same `SimPortfolio` primitives the backtest uses (`book`, `scale_shares`; `apply` now calls `book`). Test: the fold reproduces the M8 engine's cash, shares, costs and closed trade, with and without a 1:5 split during the hold.
 - **Design point found:** paper reloads a back-adjusted panel every evening, so the adj/raw factor stored at a buy date is on a different basis once a split appears. Paper therefore records each corporate action as a **share ratio measured on that day's panel** (`split_ratio`). The backtest's single panel gives the same ratio.
-- **Carry-over exits:** an exit that doesn't fill completely becomes a new intent at the next close, with its own risk decision and approval (single-use approvals). The M8 engine currently re-sends a carried exit without a new risk check. Step 4 aligns the two, under the replay check.
+- **Carry-over exits:** an exit that doesn't fill completely becomes a new intent at the next close, with its own risk decision and approval (single-use approvals). The M8 engine used to re-send a carried exit without a new risk check. Step 4 aligned the two (below).
 
 ## Step 3: paper broker and submission
 
@@ -39,6 +39,48 @@
 - **Tests:** a full chain through the real M9 gateway; single use; expiry; not sent, rejected, accepted-then-timeout; a lost submission adopted through GA007; timeout-and-never-found staying blocked; a partial day order; event-log failure not stopping the order path.
 - **Found while testing:** an `ERROR` event needs error details, so the unknown-outcome event now carries them. Separately, execution's events can no longer raise into the order path; the status rows are the record.
 - **Open (M13):** NSE tick sizes are not applied to limit prices (UNVERIFIED for live).
+
+## Step 4: the evening cycle and the replay check
+
+- **`paper/evening.py`**, the evening of session S, in the engine's order for one row:
+  1. corporate-action rescales of positions held at the open;
+  2. intents never submitted become EXPIRED;
+  3. orders submitted for S are settled from S's bar with the backtest's fill rules, exits first, and the paper broker closes each DAY order;
+  4. the snapshot at the close;
+  5. risk at the close (mark, daily-loss and drawdown checks, the next session's start), all written in one transaction;
+  6. exits and sized entries for the next session, recorded PROPOSED;
+  7. self-reconciliation: the fold against the snapshot and against the paper broker's cash and holdings;
+  8. the replay check.
+- **Restarts.** Every step reads what is already recorded before writing, so a crashed run is simply run again. The test kills a run after the fills and before the step is marked: the rerun settles nothing twice.
+- **Refusals.** The evening refuses to run on an unverified holiday year, when the session's data is missing (stall, D6), or before the previous evening has completed.
+- **`paper/replay.py`.** Each evening the M8 engine is re-run over the paper period. It is given two facts paper recorded that a backtest can't know: the external lockout events (operator, data, broker and reconciliation), each applied before the decisions of the session it preceded; and the orders that never reached an open (`not_sent`). Everything else is recomputed and compared: proposals, risk verdicts, fills to half a paisa, closes, per-strategy P&L, positions and risk marks.
+  - A difference is *explained* only when paper's risk rejected an order on a rule about a fact the backtest assumes healthy (order window, data, broker, reconciliation).
+  - Any other difference enters a RECONCILIATION lockout for the next session, which also blocks exits (M9 D3). So does a self-reconciliation difference.
+- **`paper/morning.py` (core only).** It exists now because the tests need whole cycles: risk decides, exits first and then entries in the allocator's order, each approved entry using budget; every approval is submitted through `execution/submit.py`; orders not submitted by 09:15 are recorded MISSED. A rerun keeps a decision already recorded rather than deciding twice. Operator commands and P1's data status come in step 5.
+- **Engine changes, in step with paper** (`backtest/engine.py`):
+  - A decided exit stands until its shares are sold. Each close re-issues it as a new order with a new risk check, and the strategy is not asked again.
+  - Its quantity is fixed at the close, so a split before the fill leaves the extra shares for the next close.
+  - Every order is kept in `proposals`, with its verdict and whether it was sent.
+  - With a known next session (replay), the panel's last close decides orders too.
+  - Without risk, results change only when a split lands on a day with a pending exit. All 780 earlier tests pass unchanged.
+- **Tests** (`tests/test_paper_evening.py`, 10): every case runs morning and evening per session, with the replay matched every evening:
+  - a round trip reproducing test_engine's hand-computed fills, costs and P&L (gross = net + costs; the broker agrees);
+  - an injected difference (15 bps fills replayed against 10 bps) caught;
+  - a late morning recorded MISSED, and a missing morning EXPIRED;
+  - an exit without a bar re-issued under a new approval;
+  - a 1:5 split during the hold;
+  - a killed run rerun;
+  - a stray broker order caught and halting the next session, exits included;
+  - the three refusals;
+  - the engine re-checking a decided exit after a reconciliation halt.
+- **Memory (criterion 9), measured on the step 0 backfill copy** (277 synthetic sessions × 2,802 symbols, the real TF-1 and VB-1 configs, a synthetic capital):
+  - **First measurement: 1.7 GB peak.** The panel loader pulled every column through DuckDB, then made Python strings of each row's file hash, ISIN and flags.
+  - **Fixes** (results unchanged; `test_lean_panel_load_equals_the_full_query` proves it):
+    - the loader asks only for the panel's columns, unsorted;
+    - symbols come from Arrow as codes, not strings;
+    - rolling kernels work in 16 MB blocks instead of 64.
+  - **Peak now ~660 MB** for one evening (panel ~550 MB, strategies ~110 MB), in about 1.5 s. That is still above the 600 MB target, and a full 550-day panel (~375 sessions) would be larger, roughly 800 MB by row count. **Open for the owner** (see the step 4 report).
+  - On the same copy, one evening, morning and evening ran clean on real configs: 5 entries proposed, approved, filled and settled, replay matched.
 
 ## Owner actions outstanding
 

@@ -37,7 +37,7 @@ def _check_n(n: int) -> None:
         raise ValueError("window length must be a positive integer")
 
 
-CHUNK_BYTES = 64 * 1024 * 1024  # bound on temporary memory per rolling computation
+CHUNK_BYTES = 16 * 1024 * 1024  # bound on temporary memory per rolling block (M10: P2 budget)
 
 
 def _window_stat(w: F64, how: str, ddof: int) -> F64:

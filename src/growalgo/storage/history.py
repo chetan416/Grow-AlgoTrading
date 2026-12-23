@@ -577,7 +577,7 @@ class HistoryReader:
             " NULL::VARCHAR AS source, NULL::VARCHAR AS note WHERE false)"
         )
 
-    def adjusted_bars(
+    def adjusted_bars(  # noqa: PLR0913 - keyword-only query options
         self,
         start: date,
         end: date,
@@ -585,8 +585,16 @@ class HistoryReader:
         symbols: Sequence[str] | None = None,
         series: Sequence[str] = ("EQ", "BE"),
         as_of: date | None = None,
+        columns: Sequence[str] | None = None,
+        ordered: bool = True,
     ) -> pa.Table:
         """Bars back-adjusted for splits, bonuses and consolidations (ADR-0011).
+
+        ``columns`` limits the result to those columns of ``ADJUSTED_SCHEMA`` (same
+        rows, same values); the panel loader uses it to stay inside P2's memory
+        budget, since Parquet columns not asked for are never read. ``ordered=False``
+        skips sorting by (date, symbol, series), for callers that index the rows
+        themselves (the sort costs about a third of the query's memory).
 
         ``adj_*`` prices = raw x product of APPLIED factors with
         ``trade_date < ex_date <= as_of`` (default ``end``); ``adj_volume`` = raw / that
@@ -597,8 +605,14 @@ class HistoryReader:
         """
         if start > end:
             raise ValueError("start must not be after end")
+        schema = ADJUSTED_SCHEMA
+        if columns is not None:
+            unknown = set(columns) - set(ADJUSTED_SCHEMA.names)
+            if unknown or not columns:
+                raise ValueError(f"unknown adjusted_bars columns: {sorted(unknown)}")
+            schema = pa.schema([ADJUSTED_SCHEMA.field(c) for c in columns])
         if not self._has_files():
-            return ADJUSTED_SCHEMA.empty_table()
+            return schema.empty_table()
         params: dict[str, Any] = {
             "glob": self._glob,
             "y0": start.year,
@@ -632,9 +646,11 @@ class HistoryReader:
             FROM b
             LEFT JOIN f ON f.symbol = b.symbol AND f.trade_date = b.trade_date
             LEFT JOIN r ON r.symbol = b.symbol
-            ORDER BY b.trade_date, b.symbol, b.series
+            {"ORDER BY b.trade_date, b.symbol, b.series" if ordered else ""}
         """  # noqa: S608 - only constants are interpolated; values are bound parameters
-        return self._conn.sql(sql, params=params).to_arrow_table().cast(ADJUSTED_SCHEMA)
+        if columns is not None:  # names checked against the schema above
+            sql = f"SELECT {', '.join(schema.names)} FROM ({sql})"  # noqa: S608
+        return self._conn.sql(sql, params=params).to_arrow_table().cast(schema)
 
     def surveillance(self, start: date, end: date) -> pa.Table:
         """Surveillance rows with ``start <= as_of <= end`` (empty if none exported)."""

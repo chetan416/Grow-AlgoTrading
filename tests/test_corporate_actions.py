@@ -31,7 +31,8 @@ from growalgo.marketdata.corporate_actions import (
 )
 from growalgo.storage.history import HistoryExporter
 from growalgo.storage.market_db import MarketReader
-from growalgo.storage.panels import load_market_data
+from growalgo.storage.panels import PANEL_COLUMNS, load_market_data
+from growalgo.strategies.market import market_data_from_columns
 from storage_env import Env
 
 EX_DAY = date(2026, 12, 10)
@@ -287,6 +288,38 @@ def test_strategy_panel_loads_raw_and_adjusted_eq_bars(env: Env) -> None:
     assert list(md.dates) == [np.datetime64(TRADE_DAY), np.datetime64(EX_DAY)]
     assert md.close[0, j] == 691.9 and md.adj_close[0, j] == pytest.approx(691.9 * 0.2)
     assert md.turnover[0, j] > 0 and not md.ca_review[:, j].any()
+
+
+def test_lean_panel_load_equals_the_full_query(env: Env) -> None:
+    """The panel asks for its columns only, unsorted, with symbols as codes (M10
+    memory budget); the result is identical to building it from the full query."""
+    _two_days(env, [ca_line("KAP", "Bonus 4:1")])
+    env.exporter.sync()
+    reader = env.reader()
+    try:
+        lean = load_market_data(reader, TRADE_DAY, EX_DAY, surveillance=False)
+        full = reader.adjusted_bars(TRADE_DAY, EX_DAY, series=("EQ",))
+        cols = reader.adjusted_bars(TRADE_DAY, EX_DAY, series=("EQ",), columns=PANEL_COLUMNS)
+        loose = reader.adjusted_bars(
+            TRADE_DAY, EX_DAY, series=("EQ",), columns=("symbol", "close"), ordered=False
+        )
+        with pytest.raises(ValueError, match="unknown"):
+            reader.adjusted_bars(TRADE_DAY, EX_DAY, columns=("nope",))
+    finally:
+        reader.close()
+    assert cols.column_names == list(PANEL_COLUMNS)
+    assert cols.to_pylist() == full.select(list(PANEL_COLUMNS)).to_pylist()
+    assert sorted(loose.to_pylist(), key=lambda r: (r["symbol"], r["close"])) == sorted(
+        full.select(["symbol", "close"]).to_pylist(), key=lambda r: (r["symbol"], r["close"])
+    )
+    old = market_data_from_columns(
+        {n: full.column(n).to_numpy(zero_copy_only=False) for n in full.column_names}
+    )
+    assert lean.dates.tolist() == old.dates.tolist()
+    assert lean.symbols.tolist() == old.symbols.tolist()
+    for name in old.__dataclass_fields__:
+        if name not in ("dates", "symbols", "surveillance"):
+            np.testing.assert_array_equal(getattr(lean, name), getattr(old, name), err_msg=name)
 
 
 def test_missing_corporate_action_shows_as_unexplained_jump(env: Env) -> None:
