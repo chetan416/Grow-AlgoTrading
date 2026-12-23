@@ -56,8 +56,8 @@ export function EmergencyStopModal() {
         <AlertDialog.Content className="fixed top-1/2 left-1/2 w-[520px] max-w-[95vw] -translate-x-1/2 -translate-y-1/2 rounded-md border border-neg/60 bg-elevated p-5 shadow-2xl">
           <AlertDialog.Title className="text-base font-semibold text-neg">Emergency stop</AlertDialog.Title>
           <AlertDialog.Description className="mt-1 text-xs text-fg-2">
-            Recorded in the audit log and executed by the trading engine (P2). P2 is not built yet (M10), so today the
-            command is recorded and shown as awaiting P2. Nothing here liquidates positions.
+            Recorded in the audit log. The next paper morning run (09:02 IST) applies it before any decision; its
+            outcome appears on the command's trace. Nothing here liquidates positions.
           </AlertDialog.Description>
 
           <fieldset className="mt-4 space-y-2" disabled={m.isSuccess}>

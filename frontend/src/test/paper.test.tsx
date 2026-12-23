@@ -17,7 +17,7 @@ import { PortfolioPage } from "../pages/PortfolioPage";
 import { ResearchPage } from "../pages/ResearchPage";
 import { RiskPage } from "../pages/RiskPage";
 import { mockFetch } from "./fetchMock";
-import { NOW } from "./fixtures";
+import { fixtures, NOW } from "./fixtures";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -178,7 +178,39 @@ describe("OrdersPage", () => {
   });
 });
 
+const opCause = {
+  cause: "OPERATOR",
+  since: NOW,
+  session: "2026-12-04",
+  actor: "operator",
+  detail: "testing the kill switch",
+  clears: "Operator RESUME",
+};
+
 describe("RiskPage", () => {
+  it("records a RESUME only with a reason, and only while locked", async () => {
+    const calls = mockFetch({
+      "GET /api/v1/risk/status": { body: risk({ lockout: "REDUCE_ONLY", causes: [opCause] }) },
+      "POST /api/v1/commands/resume": { status: 202, body: { ...fixtures.command, data: { ...fixtures.command.data, command: "RESUME" } } },
+    });
+    const user = userEvent.setup();
+    wrap(<RiskPage />);
+    const record = (await screen.findByRole("button", { name: /record RESUME/i })) as HTMLButtonElement;
+    expect(record.disabled).toBe(true);
+    await user.type(screen.getByLabelText(/Resume: reason/), "kill switch test done");
+    await user.click(record);
+    expect(await screen.findByText(/RESUME RECORDED/)).toBeTruthy();
+    const post = calls.find((c) => c.init?.method === "POST");
+    expect(JSON.parse(String(post?.init?.body))).toEqual({ command: "RESUME", reason: "kill switch test done" });
+  });
+
+  it("offers no RESUME when nothing is locked", async () => {
+    mockFetch({ "GET /api/v1/risk/status": { body: risk() } });
+    wrap(<RiskPage />);
+    expect(await screen.findByText(/No lockout is active/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /record RESUME/i })).toBeNull();
+  });
+
   it("explains a halt, how it clears, and that exits are blocked", async () => {
     const cause = {
       cause: "RECONCILIATION",

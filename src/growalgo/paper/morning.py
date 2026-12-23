@@ -117,12 +117,8 @@ async def run_morning(  # noqa: PLR0913 - the cycle's inputs
     """Decide and submit the intents for ``session``. ``md`` ends at the previous
     session; ``p1_latest`` is the latest session in P1's ``market.db`` (``None``
     if it could not be read)."""
-    ledger, cal = books.ledger, books.calendar
-    books.require_verified(session)
-    prev = cal.previous_trading_day(session)
-    if prev >= run.start and EVENING_DONE not in ledger.steps_done(prev):
-        _blocked(books, session, clock(), f"the evening of {prev} has not completed")
-        raise OutOfOrderError(f"the evening of {prev} has not completed: nothing to decide")
+    ledger = books.ledger
+    prev = check_ready(run, books, session, now=clock())
     report = MorningReport(session)
     if DONE in ledger.steps_done(session):
         return report  # complete: a command recorded since waits for the next session
@@ -187,6 +183,17 @@ async def run_morning(  # noqa: PLR0913 - the cycle's inputs
         )
     _done(books, report, clock())
     return report
+
+
+def check_ready(run: PaperRun, books: PaperBooks, session: date, *, now: datetime) -> date:
+    """Refuse (and record) a morning whose previous evening has not completed.
+    Returns the previous session. The jobs call it before loading a panel."""
+    books.require_verified(session)
+    prev = books.calendar.previous_trading_day(session)
+    if prev >= run.start and EVENING_DONE not in books.ledger.steps_done(prev):
+        _blocked(books, session, now, f"the evening of {prev} has not completed")
+        raise OutOfOrderError(f"the evening of {prev} has not completed: nothing to decide")
+    return prev
 
 
 def _health(books: PaperBooks, session: date, report: MorningReport, now: datetime) -> None:

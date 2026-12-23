@@ -111,6 +111,36 @@
   - SET_MODE_PAPER.
 - **Known limit:** a replay difference that is not a bug but is not in the explained list keeps reconciliation MISMATCH every evening, so RESUME stays refused. Today the only way out is a code change that explains it. An "acknowledge difference" command would need its own decision (M12 reconciliation is the natural place).
 
+## Step 6: the jobs, the CLI and the job files
+
+- **`paper/jobs.py`**: the jobs as launchd runs them. Each takes `data/paper/p2.lock` (`flock`, released by the OS if the job dies) and exits when done.
+  - `start(session)`: the owner's explicit first step. Opens the account with the configured capital. Calendar, trading day and capital are checked before `trading.db` is created, so nothing starts by accident or on a guessed date.
+  - `evening()`: catches up every session after the last completed evening that P1 holds, in order. It stops at the first one missing (or not yet exported to history) and waits (D6).
+  - `morning()`: today's session (IST) only. A day that is not a trading day, or the first session (paper starts with an evening), has nothing to do. A morning whose previous evening has not completed is refused and recorded **before** a panel is loaded.
+  - Every panel is loaded `as_of` its own session, so no later corporate action reaches into a decision. It starts 550 days back, or at the paper start if that is earlier, because the replay re-runs the whole paper period.
+- **`quantpilot-paper`** (`paper/__main__.py`): `start`, `run evening|morning`, `status` (read-only, never creates the file), `replay` (writes nothing), `launchd --out DIR`. Exit 0 means done, nothing to do, or waiting for data; 1 means refused or failed, with the reason logged.
+- **`paper/launchd.py`**: writes the two job files (evening 20:00/22:00/07:30, morning 09:02) and **never installs them**. It refuses unless the Mac's time zone is IST all year, because launchd uses local time. Install steps are in `docs/operations/PAPER_RUNBOOK.md`.
+- **Control Center:** a **Resume** box on the Risk page while a lockout is active; it records RESUME with a reason. The emergency-stop dialog no longer says P2 is not built. Without Resume, the D7 kill-switch exercise could not be cleared from the UI.
+- **Tests:**
+  - `tests/test_paper_jobs.py` (9):
+    - not started;
+    - catch-up, then waiting for data;
+    - a stalled exit day: morning blocked, exit EXPIRED and re-issued, replay matched;
+    - the lock;
+    - a job killed mid-evening and finished by the next;
+    - mornings with nothing to do;
+    - real `market.db` and Parquet history through P1's ingestion with the real TF-1/VB-1 configs;
+    - the CLI's refusals (capital unset; the bundled 2026 calendar unverified);
+    - the job files.
+  - Frontend: 2 new tests.
+- **Memory, re-measured through the jobs**, one process per job as launchd runs them (backfill copy: 277 synthetic sessions × 2,802 symbols, real configs, a synthetic capital):
+  - start: 88 MB;
+  - evening: **659 MB / 678 MB**, 1.1 s;
+  - morning: **567 MB**, 0.3 s.
+
+  The second evening settled 5 fills and the replay matched. Still above the 600 MB target; the owner decision is open.
+- **Not done here:** launchd installation (owner), and a run on real data (needs the backfill, the 2027 calendar and capital).
+
 ## Control Center pages (owner request, 2026-12-23)
 
 The owner asked for the frontend to show what M8–M10 built, ahead of M11. Read-only throughout; nothing in P3 can place, change or cancel an order.

@@ -33,6 +33,7 @@ dev = [
 quantpilot = "growalgo.controlcenter.__main__:main"
 quantpilot-p1 = "growalgo.marketdata.__main__:main"
 quantpilot-data = "growalgo.storage.cli:main"
+quantpilot-paper = "growalgo.paper.__main__:main"
 
 [build-system]
 requires = ["hatchling>=1.25"]

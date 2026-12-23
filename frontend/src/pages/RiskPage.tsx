@@ -1,6 +1,7 @@
 import { useRiskStatus } from "../api/hooks";
 import { DataStateBoundary } from "../components/DataStateBoundary";
 import { Empty, SideBadge, SimulatedBanner, SourceNotice, Td, Th } from "../components/paper";
+import { ResumeControl } from "../components/ResumeControl";
 import { Card, CardHeader, KV, Pill, type Tone } from "../components/ui/primitives";
 import { inr, istDateTime, pct } from "../lib/format";
 
@@ -56,6 +57,7 @@ export function RiskPage() {
                       Exits are blocked too, until positions are reconciled.
                     </p>
                   ) : null}
+                  {r.causes.length > 0 ? <ResumeControl /> : null}
                 </Card>
                 <Card>
                   <CardHeader title="Drawdown" sub="From risk's own close marks, not the portfolio's" />
