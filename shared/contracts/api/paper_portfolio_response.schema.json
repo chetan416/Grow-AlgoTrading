@@ -1,0 +1,405 @@
+{
+  "$defs": {
+    "CycleStepView": {
+      "additionalProperties": false,
+      "properties": {
+        "completed_at": {
+          "format": "date-time",
+          "title": "Completed At",
+          "type": "string"
+        },
+        "detail": {
+          "title": "Detail",
+          "type": "string"
+        },
+        "session": {
+          "format": "date",
+          "title": "Session",
+          "type": "string"
+        },
+        "step": {
+          "title": "Step",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "step",
+        "completed_at",
+        "detail"
+      ],
+      "title": "CycleStepView",
+      "type": "object"
+    },
+    "Meta": {
+      "additionalProperties": false,
+      "properties": {
+        "data_as_of": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Data As Of"
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "is_mock": {
+          "description": "True only for the labelled demo dataset",
+          "title": "Is Mock",
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/$defs/TradingMode"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Cursor"
+        },
+        "stale": {
+          "default": false,
+          "title": "Stale",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "generated_at",
+        "mode",
+        "is_mock"
+      ],
+      "title": "Meta",
+      "type": "object"
+    },
+    "PaperPortfolio": {
+      "additionalProperties": false,
+      "properties": {
+        "capital_inr": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Capital Inr"
+        },
+        "gross_return": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "(latest equity + costs paid) / capital - 1",
+          "title": "Gross Return"
+        },
+        "history": {
+          "description": "Session closes, oldest first",
+          "items": {
+            "$ref": "#/$defs/PaperSnapshotView"
+          },
+          "title": "History",
+          "type": "array"
+        },
+        "last_evening": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Last session whose evening run completed",
+          "title": "Last Evening"
+        },
+        "last_evening_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Evening At"
+        },
+        "latest": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PaperSnapshotView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "net_return": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "latest equity / capital - 1, after costs",
+          "title": "Net Return"
+        },
+        "positions": {
+          "items": {
+            "$ref": "#/$defs/PaperPositionView"
+          },
+          "title": "Positions",
+          "type": "array"
+        },
+        "recent_steps": {
+          "items": {
+            "$ref": "#/$defs/CycleStepView"
+          },
+          "title": "Recent Steps",
+          "type": "array"
+        },
+        "simulated": {
+          "const": true,
+          "default": true,
+          "title": "Simulated",
+          "type": "boolean"
+        },
+        "source": {
+          "$ref": "#/$defs/PaperSource"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Start"
+        },
+        "strategies": {
+          "items": {
+            "$ref": "#/$defs/StrategyPnlView"
+          },
+          "title": "Strategies",
+          "type": "array"
+        }
+      },
+      "required": [
+        "source",
+        "capital_inr",
+        "start",
+        "latest",
+        "net_return",
+        "gross_return",
+        "positions",
+        "strategies",
+        "history",
+        "last_evening",
+        "last_evening_at",
+        "recent_steps"
+      ],
+      "title": "PaperPortfolio",
+      "type": "object"
+    },
+    "PaperPositionView": {
+      "additionalProperties": false,
+      "properties": {
+        "entry_price": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Fill price of the last BUY, before any split",
+          "title": "Entry Price"
+        },
+        "entry_session": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Entry Session"
+        },
+        "shares": {
+          "title": "Shares",
+          "type": "number"
+        },
+        "strategy_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Strategy of the last filled BUY",
+          "title": "Strategy Id"
+        },
+        "symbol": {
+          "title": "Symbol",
+          "type": "string"
+        }
+      },
+      "required": [
+        "symbol",
+        "shares",
+        "strategy_id",
+        "entry_session",
+        "entry_price"
+      ],
+      "title": "PaperPositionView",
+      "type": "object"
+    },
+    "PaperSnapshotView": {
+      "additionalProperties": false,
+      "properties": {
+        "cash": {
+          "title": "Cash",
+          "type": "number"
+        },
+        "costs_cum": {
+          "title": "Costs Cum",
+          "type": "number"
+        },
+        "equity": {
+          "title": "Equity",
+          "type": "number"
+        },
+        "exposure": {
+          "title": "Exposure",
+          "type": "number"
+        },
+        "session": {
+          "format": "date",
+          "title": "Session",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "equity",
+        "cash",
+        "exposure",
+        "costs_cum"
+      ],
+      "title": "PaperSnapshotView",
+      "type": "object"
+    },
+    "PaperSource": {
+      "additionalProperties": false,
+      "properties": {
+        "available": {
+          "description": "False until the paper jobs have written trading.db",
+          "title": "Available",
+          "type": "boolean"
+        },
+        "detail": {
+          "title": "Detail",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "available",
+        "path",
+        "detail"
+      ],
+      "title": "PaperSource",
+      "type": "object"
+    },
+    "StrategyPnlView": {
+      "additionalProperties": false,
+      "properties": {
+        "costs": {
+          "title": "Costs",
+          "type": "number"
+        },
+        "gross_pnl": {
+          "description": "net_pnl + costs: what the trades made before costs",
+          "title": "Gross Pnl",
+          "type": "number"
+        },
+        "net_pnl": {
+          "title": "Net Pnl",
+          "type": "number"
+        },
+        "strategy_id": {
+          "title": "Strategy Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "strategy_id",
+        "net_pnl",
+        "costs",
+        "gross_pnl"
+      ],
+      "title": "StrategyPnlView",
+      "type": "object"
+    },
+    "TradingMode": {
+      "description": "Strictly separated operating modes.",
+      "enum": [
+        "RESEARCH",
+        "PAPER",
+        "LIVE"
+      ],
+      "title": "TradingMode",
+      "type": "string"
+    }
+  },
+  "$id": "growalgo/api/paper_portfolio_response.schema.json",
+  "additionalProperties": false,
+  "properties": {
+    "data": {
+      "$ref": "#/$defs/PaperPortfolio"
+    },
+    "meta": {
+      "$ref": "#/$defs/Meta"
+    }
+  },
+  "required": [
+    "data",
+    "meta"
+  ],
+  "title": "PaperPortfolioResponse",
+  "type": "object"
+}

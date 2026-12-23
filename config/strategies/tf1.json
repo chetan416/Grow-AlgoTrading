@@ -1,0 +1,6 @@
+{
+  "strategy_id": "tf1",
+  "version": "1.0.0",
+  "description": "Donchian trend following, STRATEGY_SPECIFICATIONS §2. Spec defaults; not tuned.",
+  "params": {"n_breakout": 55, "k_stop": 3.0}
+}

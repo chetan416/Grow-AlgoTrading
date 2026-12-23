@@ -1,0 +1,300 @@
+{
+  "$defs": {
+    "HoldoutClaimView": {
+      "additionalProperties": false,
+      "properties": {
+        "claimed_at": {
+          "format": "date-time",
+          "title": "Claimed At",
+          "type": "string"
+        },
+        "code_version": {
+          "title": "Code Version",
+          "type": "string"
+        },
+        "evaluation_set": {
+          "title": "Evaluation Set",
+          "type": "string"
+        }
+      },
+      "required": [
+        "evaluation_set",
+        "claimed_at",
+        "code_version"
+      ],
+      "title": "HoldoutClaimView",
+      "type": "object"
+    },
+    "Meta": {
+      "additionalProperties": false,
+      "properties": {
+        "data_as_of": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Data As Of"
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "is_mock": {
+          "description": "True only for the labelled demo dataset",
+          "title": "Is Mock",
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/$defs/TradingMode"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Cursor"
+        },
+        "stale": {
+          "default": false,
+          "title": "Stale",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "generated_at",
+        "mode",
+        "is_mock"
+      ],
+      "title": "Meta",
+      "type": "object"
+    },
+    "ResearchTrials": {
+      "additionalProperties": false,
+      "properties": {
+        "available": {
+          "description": "False until a backtest has been recorded",
+          "title": "Available",
+          "type": "boolean"
+        },
+        "holdout_claims": {
+          "items": {
+            "$ref": "#/$defs/HoldoutClaimView"
+          },
+          "title": "Holdout Claims",
+          "type": "array"
+        },
+        "items": {
+          "description": "Newest first, at most 200",
+          "items": {
+            "$ref": "#/$defs/TrialView"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "simulated": {
+          "const": true,
+          "default": true,
+          "title": "Simulated",
+          "type": "boolean"
+        },
+        "total": {
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "available",
+        "path",
+        "total",
+        "items",
+        "holdout_claims"
+      ],
+      "title": "ResearchTrials",
+      "type": "object"
+    },
+    "TradingMode": {
+      "description": "Strictly separated operating modes.",
+      "enum": [
+        "RESEARCH",
+        "PAPER",
+        "LIVE"
+      ],
+      "title": "TradingMode",
+      "type": "string"
+    },
+    "TrialView": {
+      "additionalProperties": false,
+      "properties": {
+        "code_version": {
+          "title": "Code Version",
+          "type": "string"
+        },
+        "cost_version": {
+          "title": "Cost Version",
+          "type": "string"
+        },
+        "costs_paid": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Costs Paid"
+        },
+        "dataset_fingerprint": {
+          "title": "Dataset Fingerprint",
+          "type": "string"
+        },
+        "evaluation_set": {
+          "title": "Evaluation Set",
+          "type": "string"
+        },
+        "first_date": {
+          "format": "date",
+          "title": "First Date",
+          "type": "string"
+        },
+        "gross_total_return": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Gross Total Return"
+        },
+        "last_date": {
+          "format": "date",
+          "title": "Last Date",
+          "type": "string"
+        },
+        "net_max_drawdown": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Net Max Drawdown"
+        },
+        "net_sharpe": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Net Sharpe"
+        },
+        "net_total_return": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Net Total Return"
+        },
+        "note": {
+          "title": "Note",
+          "type": "string"
+        },
+        "recorded_at": {
+          "format": "date-time",
+          "title": "Recorded At",
+          "type": "string"
+        },
+        "segment": {
+          "title": "Segment",
+          "type": "string"
+        },
+        "strategies": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Strategies",
+          "type": "array"
+        },
+        "trades": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Trades"
+        },
+        "trial_id": {
+          "title": "Trial Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "trial_id",
+        "recorded_at",
+        "evaluation_set",
+        "strategies",
+        "segment",
+        "first_date",
+        "last_date",
+        "code_version",
+        "cost_version",
+        "dataset_fingerprint",
+        "note",
+        "net_total_return",
+        "gross_total_return",
+        "net_sharpe",
+        "net_max_drawdown",
+        "trades",
+        "costs_paid"
+      ],
+      "title": "TrialView",
+      "type": "object"
+    }
+  },
+  "$id": "growalgo/api/research_trials_response.schema.json",
+  "additionalProperties": false,
+  "properties": {
+    "data": {
+      "$ref": "#/$defs/ResearchTrials"
+    },
+    "meta": {
+      "$ref": "#/$defs/Meta"
+    }
+  },
+  "required": [
+    "data",
+    "meta"
+  ],
+  "title": "ResearchTrialsResponse",
+  "type": "object"
+}

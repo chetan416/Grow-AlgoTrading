@@ -1,0 +1,27 @@
+{
+  "$id": "growalgo/api/stream_ping_message.schema.json",
+  "additionalProperties": false,
+  "properties": {
+    "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+    },
+    "latest_stream_seq": {
+      "title": "Latest Stream Seq",
+      "type": "integer"
+    },
+    "type": {
+      "const": "ping",
+      "default": "ping",
+      "title": "Type",
+      "type": "string"
+    }
+  },
+  "required": [
+    "at",
+    "latest_stream_seq"
+  ],
+  "title": "StreamPingMessage",
+  "type": "object"
+}

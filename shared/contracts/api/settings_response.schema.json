@@ -1,0 +1,179 @@
+{
+  "$defs": {
+    "CredentialStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "configured": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Reported by P2 only; None until P2 reports",
+          "title": "Configured"
+        },
+        "detail": {
+          "title": "Detail",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "configured",
+        "detail"
+      ],
+      "title": "CredentialStatus",
+      "type": "object"
+    },
+    "Meta": {
+      "additionalProperties": false,
+      "properties": {
+        "data_as_of": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Data As Of"
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "is_mock": {
+          "description": "True only for the labelled demo dataset",
+          "title": "Is Mock",
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/$defs/TradingMode"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Cursor"
+        },
+        "stale": {
+          "default": false,
+          "title": "Stale",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "generated_at",
+        "mode",
+        "is_mock"
+      ],
+      "title": "Meta",
+      "type": "object"
+    },
+    "SettingsView": {
+      "additionalProperties": false,
+      "properties": {
+        "compliance_record_path": {
+          "title": "Compliance Record Path",
+          "type": "string"
+        },
+        "credentials": {
+          "items": {
+            "$ref": "#/$defs/CredentialStatus"
+          },
+          "title": "Credentials",
+          "type": "array"
+        },
+        "data_dir": {
+          "title": "Data Dir",
+          "type": "string"
+        },
+        "duckdb_memory_limit_gb": {
+          "title": "Duckdb Memory Limit Gb",
+          "type": "number"
+        },
+        "editable": {
+          "const": false,
+          "default": false,
+          "title": "Editable",
+          "type": "boolean"
+        },
+        "groww_auth_method": {
+          "title": "Groww Auth Method",
+          "type": "string"
+        },
+        "groww_data_enabled": {
+          "title": "Groww Data Enabled",
+          "type": "boolean"
+        },
+        "max_swap_used_gb": {
+          "title": "Max Swap Used Gb",
+          "type": "number"
+        },
+        "min_free_disk_gb": {
+          "title": "Min Free Disk Gb",
+          "type": "number"
+        },
+        "mode": {
+          "$ref": "#/$defs/TradingMode"
+        }
+      },
+      "required": [
+        "mode",
+        "data_dir",
+        "compliance_record_path",
+        "groww_data_enabled",
+        "groww_auth_method",
+        "duckdb_memory_limit_gb",
+        "min_free_disk_gb",
+        "max_swap_used_gb",
+        "credentials"
+      ],
+      "title": "SettingsView",
+      "type": "object"
+    },
+    "TradingMode": {
+      "description": "Strictly separated operating modes.",
+      "enum": [
+        "RESEARCH",
+        "PAPER",
+        "LIVE"
+      ],
+      "title": "TradingMode",
+      "type": "string"
+    }
+  },
+  "$id": "growalgo/api/settings_response.schema.json",
+  "additionalProperties": false,
+  "properties": {
+    "data": {
+      "$ref": "#/$defs/SettingsView"
+    },
+    "meta": {
+      "$ref": "#/$defs/Meta"
+    }
+  },
+  "required": [
+    "data",
+    "meta"
+  ],
+  "title": "SettingsResponse",
+  "type": "object"
+}

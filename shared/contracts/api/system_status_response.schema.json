@@ -1,0 +1,257 @@
+{
+  "$defs": {
+    "Check": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "title": "Detail",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "ok": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "None when this process cannot check it",
+          "title": "Ok"
+        }
+      },
+      "required": [
+        "name",
+        "ok",
+        "detail"
+      ],
+      "title": "Check",
+      "type": "object"
+    },
+    "ComponentStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "component": {
+          "enum": [
+            "P1_MARKET_DATA",
+            "P2_TRADING_ENGINE",
+            "P3_CONTROL_CENTER"
+          ],
+          "title": "Component",
+          "type": "string"
+        },
+        "detail": {
+          "title": "Detail",
+          "type": "string"
+        },
+        "last_heartbeat": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Heartbeat"
+        },
+        "state": {
+          "enum": [
+            "RUNNING",
+            "NOT_RUNNING",
+            "UNKNOWN"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "component",
+        "state",
+        "last_heartbeat",
+        "detail"
+      ],
+      "title": "ComponentStatus",
+      "type": "object"
+    },
+    "MarketSession": {
+      "additionalProperties": false,
+      "properties": {
+        "note": {
+          "title": "Note",
+          "type": "string"
+        },
+        "now_ist": {
+          "title": "Now Ist",
+          "type": "string"
+        },
+        "phase": {
+          "enum": [
+            "PRE_OPEN",
+            "OPEN",
+            "POST_CLOSE",
+            "CLOSED",
+            "WEEKEND",
+            "HOLIDAY"
+          ],
+          "title": "Phase",
+          "type": "string"
+        }
+      },
+      "required": [
+        "phase",
+        "now_ist",
+        "note"
+      ],
+      "title": "MarketSession",
+      "type": "object"
+    },
+    "Meta": {
+      "additionalProperties": false,
+      "properties": {
+        "data_as_of": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Data As Of"
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "is_mock": {
+          "description": "True only for the labelled demo dataset",
+          "title": "Is Mock",
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/$defs/TradingMode"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Cursor"
+        },
+        "stale": {
+          "default": false,
+          "title": "Stale",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "generated_at",
+        "mode",
+        "is_mock"
+      ],
+      "title": "Meta",
+      "type": "object"
+    },
+    "SystemStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "components": {
+          "items": {
+            "$ref": "#/$defs/ComponentStatus"
+          },
+          "title": "Components",
+          "type": "array"
+        },
+        "live_activation_from_ui": {
+          "const": false,
+          "default": false,
+          "description": "Always false: LIVE is activated only on the host (ADR-0003)",
+          "title": "Live Activation From Ui",
+          "type": "boolean"
+        },
+        "live_readiness": {
+          "items": {
+            "$ref": "#/$defs/Check"
+          },
+          "title": "Live Readiness",
+          "type": "array"
+        },
+        "lockout": {
+          "enum": [
+            "UNKNOWN",
+            "UNLOCKED",
+            "REDUCE_ONLY",
+            "HALTED"
+          ],
+          "title": "Lockout",
+          "type": "string"
+        },
+        "lockout_detail": {
+          "title": "Lockout Detail",
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/$defs/TradingMode"
+        },
+        "recorded_commands": {
+          "title": "Recorded Commands",
+          "type": "integer"
+        },
+        "session": {
+          "$ref": "#/$defs/MarketSession"
+        }
+      },
+      "required": [
+        "mode",
+        "live_readiness",
+        "session",
+        "components",
+        "lockout",
+        "lockout_detail",
+        "recorded_commands"
+      ],
+      "title": "SystemStatus",
+      "type": "object"
+    },
+    "TradingMode": {
+      "description": "Strictly separated operating modes.",
+      "enum": [
+        "RESEARCH",
+        "PAPER",
+        "LIVE"
+      ],
+      "title": "TradingMode",
+      "type": "string"
+    }
+  },
+  "$id": "growalgo/api/system_status_response.schema.json",
+  "additionalProperties": false,
+  "properties": {
+    "data": {
+      "$ref": "#/$defs/SystemStatus"
+    },
+    "meta": {
+      "$ref": "#/$defs/Meta"
+    }
+  },
+  "required": [
+    "data",
+    "meta"
+  ],
+  "title": "SystemStatusResponse",
+  "type": "object"
+}

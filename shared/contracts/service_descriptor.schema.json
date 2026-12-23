@@ -1,0 +1,70 @@
+{
+  "$defs": {
+    "Process": {
+      "enum": [
+        "P1_MARKET_DATA",
+        "P2_TRADING_ENGINE",
+        "P3_CONTROL_CENTER",
+        "BATCH",
+        "OFFLINE"
+      ],
+      "title": "Process",
+      "type": "string"
+    },
+    "ServiceKind": {
+      "enum": [
+        "DETERMINISTIC",
+        "AI_OFFLINE"
+      ],
+      "title": "ServiceKind",
+      "type": "string"
+    }
+  },
+  "$id": "growalgo/service_descriptor.schema.json",
+  "additionalProperties": false,
+  "description": "Static description of a service. Live status comes from heartbeat events.",
+  "properties": {
+    "kind": {
+      "$ref": "#/$defs/ServiceKind"
+    },
+    "modules": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Modules",
+      "type": "array"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "pausable": {
+      "description": "May an operator pause it without unsafe side effects?",
+      "title": "Pausable",
+      "type": "boolean"
+    },
+    "process": {
+      "$ref": "#/$defs/Process"
+    },
+    "responsibility": {
+      "title": "Responsibility",
+      "type": "string"
+    },
+    "service_id": {
+      "pattern": "^[a-z][a-z0-9-]{1,47}$",
+      "title": "Service Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "service_id",
+    "name",
+    "kind",
+    "process",
+    "responsibility",
+    "modules",
+    "pausable"
+  ],
+  "title": "ServiceDescriptor",
+  "type": "object"
+}

@@ -1,0 +1,6 @@
+{
+  "strategy_id": "vb1",
+  "version": "1.0.0",
+  "description": "Volatility squeeze breakout, STRATEGY_SPECIFICATIONS §3. Spec defaults; not tuned.",
+  "params": {"q": 0.2, "k_band": 2.0, "t_max": 20}
+}

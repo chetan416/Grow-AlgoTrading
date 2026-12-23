@@ -1,0 +1,28 @@
+{
+  "$id": "growalgo/api/command_request.schema.json",
+  "additionalProperties": false,
+  "properties": {
+    "command": {
+      "enum": [
+        "LOCKOUT_NEW_ENTRIES",
+        "CANCEL_PENDING_ENTRIES",
+        "RESUME",
+        "SET_MODE_PAPER"
+      ],
+      "title": "Command",
+      "type": "string"
+    },
+    "reason": {
+      "maxLength": 500,
+      "minLength": 3,
+      "title": "Reason",
+      "type": "string"
+    }
+  },
+  "required": [
+    "command",
+    "reason"
+  ],
+  "title": "CommandRequest",
+  "type": "object"
+}

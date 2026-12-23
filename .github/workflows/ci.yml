@@ -1,0 +1,38 @@
+# Same gates as `make check`. Written, not yet pushed (owner decision C, 2026-12-10):
+# the repository has no remote. Runs on Apple Silicon to match the target Mac.
+name: ci
+
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20.19"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Python environment
+        run: uv sync --locked
+      - name: Contracts are up to date
+        run: make contracts
+      - name: All gates (lint, types, tests, secret scan, UI build, smoke)
+        run: make check

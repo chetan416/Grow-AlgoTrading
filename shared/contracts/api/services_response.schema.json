@@ -1,0 +1,214 @@
+{
+  "$defs": {
+    "Meta": {
+      "additionalProperties": false,
+      "properties": {
+        "data_as_of": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Data As Of"
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "is_mock": {
+          "description": "True only for the labelled demo dataset",
+          "title": "Is Mock",
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/$defs/TradingMode"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Cursor"
+        },
+        "stale": {
+          "default": false,
+          "title": "Stale",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "generated_at",
+        "mode",
+        "is_mock"
+      ],
+      "title": "Meta",
+      "type": "object"
+    },
+    "Process": {
+      "enum": [
+        "P1_MARKET_DATA",
+        "P2_TRADING_ENGINE",
+        "P3_CONTROL_CENTER",
+        "BATCH",
+        "OFFLINE"
+      ],
+      "title": "Process",
+      "type": "string"
+    },
+    "ServiceDescriptor": {
+      "additionalProperties": false,
+      "description": "Static description of a service. Live status comes from heartbeat events.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/ServiceKind"
+        },
+        "modules": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Modules",
+          "type": "array"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "pausable": {
+          "description": "May an operator pause it without unsafe side effects?",
+          "title": "Pausable",
+          "type": "boolean"
+        },
+        "process": {
+          "$ref": "#/$defs/Process"
+        },
+        "responsibility": {
+          "title": "Responsibility",
+          "type": "string"
+        },
+        "service_id": {
+          "pattern": "^[a-z][a-z0-9-]{1,47}$",
+          "title": "Service Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "service_id",
+        "name",
+        "kind",
+        "process",
+        "responsibility",
+        "modules",
+        "pausable"
+      ],
+      "title": "ServiceDescriptor",
+      "type": "object"
+    },
+    "ServiceKind": {
+      "enum": [
+        "DETERMINISTIC",
+        "AI_OFFLINE"
+      ],
+      "title": "ServiceKind",
+      "type": "string"
+    },
+    "ServiceStatus": {
+      "enum": [
+        "IDLE",
+        "RUNNING",
+        "WAITING",
+        "COMPLETED",
+        "FAILED",
+        "PAUSED",
+        "DISCONNECTED",
+        "DISABLED"
+      ],
+      "title": "ServiceStatus",
+      "type": "string"
+    },
+    "ServiceView": {
+      "additionalProperties": false,
+      "properties": {
+        "descriptor": {
+          "$ref": "#/$defs/ServiceDescriptor"
+        },
+        "last_heartbeat": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Heartbeat"
+        },
+        "pending_commands": {
+          "description": "Recorded pause/resume requests P2 has not yet reported on",
+          "items": {
+            "type": "string"
+          },
+          "title": "Pending Commands",
+          "type": "array"
+        },
+        "status": {
+          "$ref": "#/$defs/ServiceStatus"
+        },
+        "status_detail": {
+          "title": "Status Detail",
+          "type": "string"
+        }
+      },
+      "required": [
+        "descriptor",
+        "status",
+        "status_detail",
+        "last_heartbeat",
+        "pending_commands"
+      ],
+      "title": "ServiceView",
+      "type": "object"
+    },
+    "TradingMode": {
+      "description": "Strictly separated operating modes.",
+      "enum": [
+        "RESEARCH",
+        "PAPER",
+        "LIVE"
+      ],
+      "title": "TradingMode",
+      "type": "string"
+    }
+  },
+  "$id": "growalgo/api/services_response.schema.json",
+  "additionalProperties": false,
+  "properties": {
+    "data": {
+      "items": {
+        "$ref": "#/$defs/ServiceView"
+      },
+      "title": "Data",
+      "type": "array"
+    },
+    "meta": {
+      "$ref": "#/$defs/Meta"
+    }
+  },
+  "required": [
+    "data",
+    "meta"
+  ],
+  "title": "ServicesResponse",
+  "type": "object"
+}

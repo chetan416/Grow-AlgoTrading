@@ -1,0 +1,378 @@
+{
+  "$defs": {
+    "Check": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "title": "Detail",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "ok": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "None when this process cannot check it",
+          "title": "Ok"
+        }
+      },
+      "required": [
+        "name",
+        "ok",
+        "detail"
+      ],
+      "title": "Check",
+      "type": "object"
+    },
+    "DiskInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "free_bytes": {
+          "title": "Free Bytes",
+          "type": "integer"
+        },
+        "min_free_bytes": {
+          "title": "Min Free Bytes",
+          "type": "integer"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "total_bytes": {
+          "title": "Total Bytes",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "free_bytes",
+        "total_bytes",
+        "min_free_bytes"
+      ],
+      "title": "DiskInfo",
+      "type": "object"
+    },
+    "HealthMetrics": {
+      "additionalProperties": false,
+      "properties": {
+        "disk": {
+          "$ref": "#/$defs/DiskInfo"
+        },
+        "host": {
+          "$ref": "#/$defs/HostInfo"
+        },
+        "memory": {
+          "$ref": "#/$defs/MemoryInfo"
+        },
+        "preflight": {
+          "items": {
+            "$ref": "#/$defs/Check"
+          },
+          "title": "Preflight",
+          "type": "array"
+        },
+        "preflight_ok": {
+          "title": "Preflight Ok",
+          "type": "boolean"
+        },
+        "processes": {
+          "items": {
+            "$ref": "#/$defs/ProcessInfo"
+          },
+          "title": "Processes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "host",
+        "memory",
+        "disk",
+        "processes",
+        "preflight",
+        "preflight_ok"
+      ],
+      "title": "HealthMetrics",
+      "type": "object"
+    },
+    "HostInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "cpu_count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cpu Count"
+        },
+        "load_avg": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Load Avg"
+        },
+        "machine": {
+          "title": "Machine",
+          "type": "string"
+        },
+        "python_version": {
+          "title": "Python Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "machine",
+        "python_version",
+        "cpu_count",
+        "load_avg"
+      ],
+      "title": "HostInfo",
+      "type": "object"
+    },
+    "MemoryInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "pressure": {
+          "enum": [
+            "NORMAL",
+            "WARN",
+            "CRITICAL",
+            "UNKNOWN"
+          ],
+          "title": "Pressure",
+          "type": "string"
+        },
+        "swap_total_bytes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Swap Total Bytes"
+        },
+        "swap_used_bytes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Swap Used Bytes"
+        },
+        "total_bytes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Total Bytes"
+        }
+      },
+      "required": [
+        "total_bytes",
+        "pressure",
+        "swap_used_bytes",
+        "swap_total_bytes"
+      ],
+      "title": "MemoryInfo",
+      "type": "object"
+    },
+    "Meta": {
+      "additionalProperties": false,
+      "properties": {
+        "data_as_of": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Data As Of"
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "is_mock": {
+          "description": "True only for the labelled demo dataset",
+          "title": "Is Mock",
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/$defs/TradingMode"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Cursor"
+        },
+        "stale": {
+          "default": false,
+          "title": "Stale",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "generated_at",
+        "mode",
+        "is_mock"
+      ],
+      "title": "Meta",
+      "type": "object"
+    },
+    "ProcessInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "title": "Detail",
+          "type": "string"
+        },
+        "pid": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pid"
+        },
+        "process": {
+          "enum": [
+            "P1_MARKET_DATA",
+            "P2_TRADING_ENGINE",
+            "P3_CONTROL_CENTER"
+          ],
+          "title": "Process",
+          "type": "string"
+        },
+        "rss_budget_bytes": {
+          "title": "Rss Budget Bytes",
+          "type": "integer"
+        },
+        "rss_bytes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Rss Bytes"
+        },
+        "running": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "None until P1/P2 report heartbeats (M4)",
+          "title": "Running"
+        },
+        "uptime_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Uptime S"
+        }
+      },
+      "required": [
+        "process",
+        "running",
+        "pid",
+        "rss_bytes",
+        "rss_budget_bytes",
+        "uptime_s",
+        "detail"
+      ],
+      "title": "ProcessInfo",
+      "type": "object"
+    },
+    "TradingMode": {
+      "description": "Strictly separated operating modes.",
+      "enum": [
+        "RESEARCH",
+        "PAPER",
+        "LIVE"
+      ],
+      "title": "TradingMode",
+      "type": "string"
+    }
+  },
+  "$id": "growalgo/api/health_response.schema.json",
+  "additionalProperties": false,
+  "properties": {
+    "data": {
+      "$ref": "#/$defs/HealthMetrics"
+    },
+    "meta": {
+      "$ref": "#/$defs/Meta"
+    }
+  },
+  "required": [
+    "data",
+    "meta"
+  ],
+  "title": "HealthResponse",
+  "type": "object"
+}

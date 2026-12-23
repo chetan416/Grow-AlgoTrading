@@ -1,0 +1,58 @@
+{
+  "$id": "growalgo/rule_evaluation.schema.json",
+  "additionalProperties": false,
+  "description": "One rule check inside a decision (risk, signal validation, data validation).\n\nStored as a list under ``payload[\"rule_evaluations\"]`` so the Control Center\ncan explain exactly which rule passed or failed, with numbers.",
+  "properties": {
+    "actual": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Actual"
+    },
+    "message": {
+      "maxLength": 300,
+      "title": "Message",
+      "type": "string"
+    },
+    "passed": {
+      "title": "Passed",
+      "type": "boolean"
+    },
+    "rule_id": {
+      "pattern": "^[a-z][a-z0-9_.]{1,63}$",
+      "title": "Rule Id",
+      "type": "string"
+    },
+    "threshold": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Threshold"
+    }
+  },
+  "required": [
+    "rule_id",
+    "passed",
+    "message"
+  ],
+  "title": "RuleEvaluation",
+  "type": "object"
+}

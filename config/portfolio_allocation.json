@@ -1,0 +1,13 @@
+{
+  "priority": ["tf1", "vb1"],
+  "budgets": {
+    "tf1": {"max_positions": 5, "max_exposure": 0.5},
+    "vb1": {"max_positions": 5, "max_exposure": 0.5}
+  },
+  "max_positions": 10,
+  "max_weight": 0.10,
+  "risk_per_trade": 0.005,
+  "min_cash_fraction": 0.20,
+  "min_notional_inr": 50000,
+  "max_participation": 0.01
+}

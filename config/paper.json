@@ -1,0 +1,15 @@
+{
+  "version": "1.0.0",
+  "capital_inr": null,
+  "capital_note": "Set by the owner (M10_PLAN D3). A paper amount only: not an approval of real capital. P2 refuses to start while this is null. With the approved limits, under Rs 5 lakh no position fits the 10 % cap and the Rs 50,000 minimum order; under Rs 10 lakh a soft drawdown stops entries (M9_STATUS F2).",
+  "strategies": ["config/strategies/tf1.json", "config/strategies/vb1.json"],
+  "allocation": "config/portfolio_allocation.json",
+  "risk_limits": "config/risk_limits.json",
+  "costs": "config/costs/nse_cash_delivery.json",
+  "panel_calendar_days": 550,
+  "schedule_ist": {
+    "evening": ["20:00", "22:00", "07:30"],
+    "morning": "09:02",
+    "submit_by": "09:15"
+  }
+}
