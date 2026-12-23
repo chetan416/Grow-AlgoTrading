@@ -28,7 +28,10 @@ Panel loading and strategy building are passed in (``PanelSource``,
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+import resource
+import sys
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -36,6 +39,7 @@ from typing import Protocol
 from zoneinfo import ZoneInfo
 
 from growalgo.domain.modes import TradingMode
+from growalgo.observability.ids import new_id
 from growalgo.paper.broker import PaperBroker
 from growalgo.paper.config import PaperSetup
 from growalgo.paper.evening import DONE as EVENING_DONE
@@ -45,6 +49,7 @@ from growalgo.paper.replay import ReplayReport, replay
 from growalgo.paper.run import (
     CalendarNotVerifiedError,
     DataMissingError,
+    OutOfOrderError,
     PaperBooks,
     PaperRun,
     SessionCalendar,
@@ -58,6 +63,12 @@ from growalgo.strategies.market import MarketData
 IST = ZoneInfo("Asia/Kolkata")
 P2_LOCK = "p2.lock"
 log = logging.getLogger("growalgo.paper")
+
+
+def peak_rss_mb() -> float:
+    """This process's peak resident memory (macOS reports bytes, Linux KiB)."""
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return peak / 1e6 if sys.platform == "darwin" else peak / 1e3
 
 
 class PaperNotStartedError(RuntimeError):
@@ -141,6 +152,26 @@ class Jobs:
         books.ledger.open_account(capital_inr=run.capital, start=run.start, at=self.clock())
         return run  # open_account above refuses a capital other than the file's
 
+    @contextmanager
+    def _recorded(self, books: PaperBooks, job: str) -> Iterator[None]:
+        """A START row now and an END row on the way out, with the outcome and the
+        peak memory. A job killed in between leaves a START without an END."""
+        run_id = new_id()
+        books.ledger.record_job(run_id, job, "START", at=self.clock())
+        status = "OK"
+        try:
+            yield
+        except OutOfOrderError:
+            status = "BLOCKED"
+            raise
+        except BaseException as exc:
+            status = f"FAILED: {type(exc).__name__}"
+            raise
+        finally:
+            books.ledger.record_job(
+                run_id, job, "END", at=self.clock(), exit_status=status, peak_rss_mb=peak_rss_mb()
+            )
+
     def _panel(self, run: PaperRun, end: date) -> MarketData:
         days = self.setup.file.panel_calendar_days
         return self.panels.load(min(run.start, end - timedelta(days=days)), end)
@@ -171,31 +202,33 @@ class Jobs:
         with self.lock():
             books = self._books()
             try:
-                run = self._run(books)
-                last = books.ledger.last_session_with(EVENING_DONE)
-                nxt = run.start if last is None else self.calendar.next_trading_day(last)
-                while True:
-                    books.require_verified(nxt)
-                    latest = self.panels.p1_latest()
-                    if latest is None or nxt > latest:
-                        out.waiting_for = nxt
-                        break
-                    md = self._panel(run, nxt)
-                    try:
-                        rep = await run_evening(
-                            run, books, md, self.strategies(md), nxt, now=self.clock()
-                        )
-                    except DataMissingError as exc:  # stored in P1, not yet in history
-                        log.info("%s", exc)
-                        out.waiting_for = nxt
-                        break
-                    finally:
-                        del md
-                    out.reports.append(rep)
-                    nxt = rep.next_session
+                run = self._run(books)  # refused before any job record if not started
+                with self._recorded(books, "evening"):
+                    await self._catch_up(run, books, out)
             finally:
                 books.db.close()
         return out
+
+    async def _catch_up(self, run: PaperRun, books: PaperBooks, out: EveningRun) -> None:
+        last = books.ledger.last_session_with(EVENING_DONE)
+        nxt = run.start if last is None else self.calendar.next_trading_day(last)
+        while True:
+            books.require_verified(nxt)
+            latest = self.panels.p1_latest()
+            if latest is None or nxt > latest:
+                out.waiting_for = nxt
+                return
+            md = self._panel(run, nxt)
+            try:
+                rep = await run_evening(run, books, md, self.strategies(md), nxt, now=self.clock())
+            except DataMissingError as exc:  # stored in P1, not yet in history
+                log.info("%s", exc)
+                out.waiting_for = nxt
+                return
+            finally:
+                del md
+            out.reports.append(rep)
+            nxt = rep.next_session
 
     async def morning(self) -> MorningReport | None:
         """Today's morning; ``None`` when there is none to run."""
@@ -203,26 +236,26 @@ class Jobs:
             books = self._books()
             try:
                 run = self._run(books)
-                now = self.clock()
-                today = now.astimezone(IST).date()
+                today = self.clock().astimezone(IST).date()
                 if not self.calendar.is_trading_day(today):
                     log.info("%s is not an NSE trading day: no morning", today)
                     return None
                 if self.calendar.previous_trading_day(today) < run.start:
                     log.info("paper starts with the evening of %s: no morning yet", run.start)
                     return None
-                prev = check_ready(run, books, today, now=now)
-                md = self._panel(run, prev)
-                return await run_morning(
-                    run,
-                    books,
-                    md,
-                    today,
-                    clock=self.clock,
-                    control_db=self.paths.control_db,
-                    p1_latest=self.panels.p1_latest(),
-                    submit_by=self.setup.file.schedule_ist.submit_deadline,
-                )
+                with self._recorded(books, "morning"):
+                    prev = check_ready(run, books, today, now=self.clock())
+                    md = self._panel(run, prev)
+                    return await run_morning(
+                        run,
+                        books,
+                        md,
+                        today,
+                        clock=self.clock,
+                        control_db=self.paths.control_db,
+                        p1_latest=self.panels.p1_latest(),
+                        submit_by=self.setup.file.schedule_ist.submit_deadline,
+                    )
             finally:
                 books.db.close()
 

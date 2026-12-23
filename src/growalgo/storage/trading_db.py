@@ -25,7 +25,10 @@ Paper records (M10), written through :class:`growalgo.storage.paper_ledger.Paper
 ``paper_account``, ``order_intents``, ``intent_status``, ``paper_fills``,
 ``position_rescales``, ``session_snapshots``, ``cycle_steps``,
 ``applied_commands`` (each operator command from ``control.db`` handled once,
-with its outcome; step 5); and the paper
+with its outcome; step 5), ``declined_candidates`` (entries the allocator
+turned down, with its reason; M11) and ``job_run_events`` (a START and an END
+row per paper job run, so a job that died shows a START without an END; M11);
+and the paper
 broker's own order book (``paper_broker_orders``, ``paper_broker_states``),
 kept apart from the engine's records so reconciliation compares two sources.
 Also append-only.
@@ -61,7 +64,7 @@ from growalgo.risk.lockout import Cause, EventKind, RiskEvent
 from growalgo.risk.model import OrderIntent, RiskDecision
 from growalgo.storage.eventlog import EVENTS_DDL, insert_event, next_sequence, open_writer
 
-SCHEMA_VERSION = "3"  # 2: paper tables (M10); 3: applied_commands (M10 step 5)
+SCHEMA_VERSION = "4"  # 2: paper tables (M10); 3: applied_commands; 4: declined, job runs (M11)
 SOURCE = "risk-manager"
 
 _APPEND_ONLY = (
@@ -80,6 +83,8 @@ _APPEND_ONLY = (
     "paper_broker_orders",
     "paper_broker_states",
     "applied_commands",
+    "declined_candidates",
+    "job_run_events",
 )
 
 DDL = (
@@ -224,6 +229,27 @@ CREATE TABLE IF NOT EXISTS applied_commands (
     command    TEXT NOT NULL,
     outcome    TEXT NOT NULL CHECK (outcome IN ('APPLIED', 'REFUSED')),
     detail     TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS declined_candidates (
+    signal_session TEXT NOT NULL,
+    for_session    TEXT NOT NULL,
+    strategy_id    TEXT NOT NULL,
+    symbol         TEXT NOT NULL,
+    decision       TEXT NOT NULL,
+    detail         TEXT NOT NULL,
+    recorded_at    TEXT NOT NULL,
+    PRIMARY KEY (signal_session, strategy_id, symbol)
+);
+CREATE TABLE IF NOT EXISTS job_run_events (
+    seq          INTEGER PRIMARY KEY,
+    run_id       TEXT NOT NULL,
+    job          TEXT NOT NULL,
+    kind         TEXT NOT NULL CHECK (kind IN ('START', 'END')),
+    at           TEXT NOT NULL,
+    exit_status  TEXT,
+    peak_rss_mb  REAL,
+    detail       TEXT NOT NULL DEFAULT '',
+    UNIQUE (run_id, kind)
 );
 CREATE TABLE IF NOT EXISTS cycle_steps (
     session      TEXT NOT NULL,

@@ -340,6 +340,45 @@ class PaperLedger:
         )
         return {r[0] for r in rows}
 
+    def record_declined(
+        self,
+        signal: date,
+        for_session: date,
+        rows: list[tuple[str, str, str, str]],
+        *,
+        at: datetime,
+    ) -> None:
+        """Entries the allocator turned down: (strategy_id, symbol, decision, detail).
+        A rerun of the step records nothing twice."""
+        if not rows:
+            return
+        with self.db.transaction() as c:
+            c.executemany(
+                "INSERT OR IGNORE INTO declined_candidates VALUES (?,?,?,?,?,?,?)",
+                [
+                    (signal.isoformat(), for_session.isoformat(), sid, sym, dec, det, _ts(at))
+                    for sid, sym, dec, det in rows
+                ],
+            )
+
+    def record_job(  # noqa: PLR0913 - one row's facts
+        self,
+        run_id: str,
+        job: str,
+        kind: str,
+        *,
+        at: datetime,
+        exit_status: str | None = None,
+        peak_rss_mb: float | None = None,
+        detail: str = "",
+    ) -> None:
+        with self.db.transaction() as c:
+            c.execute(
+                "INSERT INTO job_run_events (run_id, job, kind, at, exit_status, peak_rss_mb,"
+                " detail) VALUES (?,?,?,?,?,?,?)",
+                (run_id, job, kind, _ts(at), exit_status, peak_rss_mb, detail[:500]),
+            )
+
     def step_details(self, session: date) -> dict[str, str]:
         rows = self.db.read(
             "SELECT step, detail FROM cycle_steps WHERE session = ?", (session.isoformat(),)

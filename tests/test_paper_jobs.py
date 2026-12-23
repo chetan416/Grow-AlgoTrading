@@ -33,9 +33,11 @@ from growalgo.paper.evening import DONE as EVENING_DONE
 from growalgo.paper.jobs import JobBusyError, Jobs, PaperNotStartedError, PaperPaths
 from growalgo.paper.morning import BLOCKED
 from growalgo.paper.run import OutOfOrderError
+from growalgo.portfolio.allocation import AllocationPolicy, StrategyBudget
 from growalgo.risk.limits import RiskLimits, StrategyLimit, load_risk_config
 from growalgo.storage.paper_ledger import AccountMismatchError, PaperLedger
 from growalgo.storage.trading_db import TradingDB
+from growalgo.strategies.base import EntryCandidate
 from growalgo.strategies.market import MarketData
 from growalgo.strategies.registry import build
 from storage_env import Env
@@ -416,3 +418,62 @@ async def test_hand_computed_round_trip_through_p1(
     assert [[s for s, _ in led.history(r.intent.intent_id)] for r in led.intents()] == [full, full]
     replay = jobs.replay()
     assert replay is not None and replay.matched and replay.compared["fills"] == 2
+
+
+# --- M11: the records the Control Center reads -------------------------------------------
+
+
+class TwoSignals(Stub):
+    """Signals AAA and BBB at BUY_AT; with one slot, the allocator declines one."""
+
+    def entries(self, t: int) -> list[EntryCandidate]:
+        out = super().entries(t)
+        return [*out, dataclasses.replace(out[0], symbol="BBB")] if out else []
+
+
+def job_rows(jobs: Jobs) -> list[tuple[str, str, str | None]]:
+    rows = ledger(jobs).db.read("SELECT job, kind, exit_status FROM job_run_events ORDER BY seq")
+    return [(r[0], r[1], r[2]) for r in rows]
+
+
+@pytest.mark.asyncio
+async def test_declined_candidates_are_recorded_once(
+    tmp_path: Path, schedule: CostSchedule, limits: RiskLimits
+) -> None:
+    jobs, panels, _ = stub_jobs(tmp_path, schedule, limits, latest=BUY_AT)
+    one_slot = AllocationPolicy(priority=("stub",), budgets={"stub": StrategyBudget(1, 1.0)})
+    jobs = dataclasses.replace(
+        jobs,
+        setup=dataclasses.replace(jobs.setup, policy=one_slot),
+        strategies=lambda m: [TwoSignals(StubConfig(version="1.0.0"), m)],
+    )
+    jobs.start(day(panels.md, 0))
+    [*_, last] = (await jobs.evening()).reports
+    assert last.proposed == 1 and last.clean  # the replay agrees: same allocator
+    rows = ledger(jobs).db.read("SELECT * FROM declined_candidates")
+    assert [(r["symbol"], r["decision"], r["for_session"]) for r in rows] == [
+        ("BBB", "STRATEGY_MAX_POSITIONS", str(day(panels.md, BUY_AT + 1)))
+    ]
+
+
+@pytest.mark.asyncio
+async def test_every_job_run_is_recorded_with_its_outcome(
+    tmp_path: Path, schedule: CostSchedule, limits: RiskLimits
+) -> None:
+    jobs, panels, clock = stub_jobs(tmp_path, schedule, limits, latest=1)
+    with pytest.raises(PaperNotStartedError):
+        await jobs.evening()  # nothing recorded before the account exists
+    jobs.start(day(panels.md, 0))
+    await jobs.evening()
+    clock.now = at(day(panels.md, 3), 9, 5)
+    with pytest.raises(OutOfOrderError):
+        await jobs.morning()  # the evening of row 2 has not run
+    clock.now = at(day(panels.md, 2), 9, 5)
+    await jobs.morning()
+    assert job_rows(jobs) == [
+        ("evening", "START", None), ("evening", "END", "OK"),
+        ("morning", "START", None), ("morning", "END", "BLOCKED"),
+        ("morning", "START", None), ("morning", "END", "OK"),
+    ]  # fmt: skip
+    rss = ledger(jobs).db.read("SELECT peak_rss_mb FROM job_run_events WHERE kind = 'END'")
+    assert all(r[0] > 10 for r in rss)  # a real process measurement, in MB

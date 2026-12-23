@@ -222,6 +222,7 @@ class _Cycle:
         self.by_id = {s.strategy_id: s for s in strategies}
         self.strategies = strategies
         self.report = report
+        self._declined: list[tuple[str, str, str, str]] = []  # by the allocator
         self._pending_exits: frozenset[str] = frozenset()
         for s in strategies:
             if s.md is not md:
@@ -390,6 +391,7 @@ class _Cycle:
         pf = self._portfolio()
         records = self._exits(pf) + self._entries(pf)  # exits first: they free slots
         added = self.ledger.propose(records, at=self.now)
+        self.ledger.record_declined(self.session, self.nxt, self._declined, at=self.now)
         self.report.proposed = len(records)
         sells = sum(r.intent.side is Side.SELL for r in records)
         return f"{sells} exits, {len(records) - sells} entries for {self.nxt} ({len(added)} new)"
@@ -463,6 +465,10 @@ class _Cycle:
         out = []
         for d in allocate(candidates, book, policy):
             if not d.accepted:
+                c = d.candidate
+                self._declined.append(
+                    (c.identity.strategy_id, c.symbol, d.decision.value, d.detail[:300])
+                )
                 continue
             c, ident = d.candidate, d.candidate.identity
             intent = entry_intent(
