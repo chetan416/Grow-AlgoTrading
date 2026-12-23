@@ -23,7 +23,10 @@ Tables, all append-only (UPDATE and DELETE refused by triggers):
 
 Paper records (M10), written through :class:`growalgo.storage.paper_ledger.PaperLedger`:
 ``paper_account``, ``order_intents``, ``intent_status``, ``paper_fills``,
-``position_rescales``, ``session_snapshots``, ``cycle_steps``. Also append-only.
+``position_rescales``, ``session_snapshots``, ``cycle_steps``; and the paper
+broker's own order book (``paper_broker_orders``, ``paper_broker_states``),
+kept apart from the engine's records so reconciliation compares two sources.
+Also append-only.
 """
 
 from __future__ import annotations
@@ -38,7 +41,13 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 from growalgo.domain.modes import TradingMode
-from growalgo.observability.events import EntityRefs, EventType, Outcome, make_event
+from growalgo.observability.events import (
+    EntityRefs,
+    ErrorInfo,
+    EventType,
+    Outcome,
+    make_event,
+)
 from growalgo.observability.ids import new_id
 from growalgo.risk.approvals import (
     ApprovalRefusedError,
@@ -66,6 +75,8 @@ _APPEND_ONLY = (
     "position_rescales",
     "session_snapshots",
     "cycle_steps",
+    "paper_broker_orders",
+    "paper_broker_states",
 )
 
 DDL = (
@@ -186,6 +197,23 @@ CREATE TABLE IF NOT EXISTS session_snapshots (
     simulated    INTEGER NOT NULL CHECK (simulated = 1),
     recorded_at  TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS paper_broker_orders (
+    order_ref       TEXT PRIMARY KEY,
+    broker_order_id TEXT NOT NULL UNIQUE,
+    request         TEXT NOT NULL,
+    placed_at       TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS paper_broker_states (
+    seq             INTEGER PRIMARY KEY,
+    order_ref       TEXT NOT NULL REFERENCES paper_broker_orders (order_ref),
+    state           TEXT NOT NULL,
+    filled_quantity INTEGER NOT NULL CHECK (filled_quantity >= 0),
+    average_price   TEXT,
+    costs           TEXT NOT NULL,
+    session         TEXT,
+    remark          TEXT,
+    at              TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS cycle_steps (
     session      TEXT NOT NULL,
     step         TEXT NOT NULL,
@@ -262,9 +290,12 @@ class TradingDB:
         source: str,
         refs: EntityRefs | None = None,
         payload: dict[str, object] | None = None,
+        error: ErrorInfo | None = None,
     ) -> None:
         """Append an envelope inside the caller's ``transaction``."""
-        self._event(type_, outcome, summary, at=at, refs=refs, payload=payload, source=source)
+        self._event(
+            type_, outcome, summary, at=at, refs=refs, payload=payload, source=source, error=error
+        )
 
     def close(self) -> None:
         self._conn.close()
@@ -462,6 +493,7 @@ class TradingDB:
         at: datetime,
         refs: EntityRefs | None = None,
         payload: dict[str, object] | None = None,
+        error: ErrorInfo | None = None,
         source: str = SOURCE,
     ) -> None:
         event = make_event(
@@ -473,6 +505,7 @@ class TradingDB:
             outcome=outcome,
             refs=refs,
             payload=payload,  # type: ignore[arg-type]
+            error=error,
             occurred_at=at.astimezone(UTC),
         )
         insert_event(self._conn, event)

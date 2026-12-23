@@ -27,7 +27,7 @@ from datetime import UTC, date, datetime
 from growalgo.domain.modes import TradingMode
 from growalgo.domain.trading import Side
 from growalgo.execution.lifecycle import IntentStatus, check_transition
-from growalgo.observability.events import EntityRefs, EventType, Outcome
+from growalgo.observability.events import EntityRefs, ErrorInfo, EventType, Outcome
 from growalgo.risk.model import OrderIntent
 from growalgo.storage.trading_db import TradingDB
 
@@ -306,6 +306,24 @@ class PaperLedger:
             )
             for r in self.db.read("SELECT * FROM session_snapshots ORDER BY session")
         ]
+
+    def note(  # noqa: PLR0913 - an envelope's facts
+        self,
+        intent: OrderIntent,
+        type_: EventType,
+        outcome: Outcome,
+        summary: str,
+        *,
+        at: datetime,
+        broker_order_id: str | None = None,
+        error: ErrorInfo | None = None,
+    ) -> None:
+        """An execution event about one intent (submitted, unknown, broker reply)."""
+        refs = _refs(intent)
+        if broker_order_id is not None:
+            refs = refs.model_copy(update={"broker_order_id": broker_order_id})
+        with self.db.transaction():
+            self.db.emit(type_, outcome, summary, at=at, source=SOURCE, refs=refs, error=error)
 
     # --- cycle steps -----------------------------------------------------------------
 

@@ -28,6 +28,18 @@
 - **Design point found:** paper reloads a back-adjusted panel every evening, so the adj/raw factor stored at a buy date is on a different basis once a split appears. Paper therefore records each corporate action as a **share ratio measured on that day's panel** (`split_ratio`). The backtest's single panel gives the same ratio.
 - **Carry-over exits:** an exit that doesn't fill completely becomes a new intent at the next close, with its own risk decision and approval (single-use approvals). The M8 engine currently re-sends a carried exit without a new risk check. Step 4 aligns the two, under the replay check.
 
+## Step 3: paper broker and submission
+
+- **`paper/broker.py`:** a `BrokerPort` whose order book lives in its own append-only tables, apart from the engine's intents, so reconciliation compares two records. It refuses a reused reference (like GA007) and takes only CNC orders in the cash segment. Orders are DAY orders, settled by the evening cycle from the session's bar. It can inject the same faults as `FakeBroker`.
+- **`execution/submit.py`:** the order of operations:
+  1. The intent must be RISK_APPROVED.
+  2. The approval is consumed; a refused approval ends the intent as EXPIRED and nothing is sent.
+  3. The intent is written SUBMITTING before the broker call.
+  4. The broker is called once, and every outcome maps to a recorded status. Timeout, duplicate reference or anything unreadable becomes UNKNOWN_PENDING_RECON, then a lookup by reference, **never a resend**. A buy limit is rounded down to the paisa.
+- **Tests:** a full chain through the real M9 gateway; single use; expiry; not sent, rejected, accepted-then-timeout; a lost submission adopted through GA007; timeout-and-never-found staying blocked; a partial day order; event-log failure not stopping the order path.
+- **Found while testing:** an `ERROR` event needs error details, so the unknown-outcome event now carries them. Separately, execution's events can no longer raise into the order path; the status rows are the record.
+- **Open (M13):** NSE tick sizes are not applied to limit prices (UNVERIFIED for live).
+
 ## Owner actions outstanding
 
 - The backfill itself: about 13 months of bhavcopies, plus corporate actions over the same range.
