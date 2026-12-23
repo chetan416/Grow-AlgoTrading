@@ -154,7 +154,7 @@ Pausing a service never liquidates positions.
 | Item | Target |
 | :--- | :--- |
 | P1 RSS | ≤ 300 MB |
-| P2 RSS | ≤ 600 MB |
+| P2 RSS | ≤ 1 GB peak per paper job, for seconds (ADR-0014 as amended 2026-12-23; was 600 MB for a resident P2) |
 | P3 RSS (+ static frontend) | ≤ 250 MB |
 | Batch job memory | ≤ configured cap (default 2 GB) |
 | Feed staleness → entry block | ≤ 15 s in market hours |

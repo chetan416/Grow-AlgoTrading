@@ -1,6 +1,6 @@
 # M11 — Control Center completion (plan)
 
-> **Status:** Proposed 2026-12-23, awaiting owner approval (D1–D6). Nothing in M11 can place, change or cancel an order, or change a risk limit.
+> **Status:** Approved 2026-12-23 (D1–D6 as recommended; ADR-0015). In progress. Nothing in M11 can place, change or cancel an order, or change a risk limit.
 
 ## 1. Objective
 

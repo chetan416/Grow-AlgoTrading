@@ -14,7 +14,7 @@
 | 6 | Late morning MISSED; missing data stalls; unverified year refused; each with a recorded reason | **Met** | `test_a_late_morning_is_missed…`, `test_a_stall_is_recorded_and_resumes`, `test_cycles_refuse_what_they_cannot_run`, the CLI refusal test |
 | 7 | Every fill and snapshot labelled simulated; no code path from paper to the Groww order endpoint | **Met** | `simulated` on every paper record and contract; new architecture rule: `growalgo.paper` may not import `broker.groww`, secrets or network libraries (`test_architecture.py`) |
 | 8 | P&L reconciles: snapshots = fold of fills and costs; gross = net + costs | **Met** | the nightly self-reconciliation step, and the round-trip tests |
-| 9 | Each run within the P2 memory target (≤ 600 MB) on the owner's real one-year panel | **Not met** | evening ~660–680 MB, morning ~570 MB, measured on the synthetic backfill copy (the real panel doesn't exist yet). Owner decision open: amend the target to 1 GB, or keep optimising |
+| 9 | Each run within the P2 memory target on the owner's real one-year panel | **Met on the synthetic copy, target amended** | the owner set the paper-job target to 1 GB (ADR-0014, 2026-12-23). Evening ~660–680 MB, morning ~570 MB on the synthetic backfill copy; to be re-measured on the owner's real panel |
 | 10 | `make check` green | **Met** | 819 Python, 66 frontend tests |
 | 11 | D7 operational gate (20 sessions) | **Not started** | needs the owner actions below |
 

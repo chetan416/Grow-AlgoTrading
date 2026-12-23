@@ -29,7 +29,7 @@ Rules:
 - **Late runs are not "fixed".** If the Mac was asleep, launchd starts the job on wake. The morning job then finds it is past 09:15 and records MISSED. A daily bar cannot say what price was available at 11:00 (D5).
 - **Operator commands are applied in the morning only, before the session's first decision** (M10 step 5). A command recorded later waits for the next session. Either way the replay applies it where paper did: the engine sizes entries at the close and applies external risk events after sizing.
 - **Missing data stalls the cycle.** With no new session there are no fills and no signals. The data status turns stale and blocks entries until the file arrives (D6).
-- **Resource limits.** Each job loads the panel it needs (about 550 calendar days), stays within P2's 600 MB, and exits.
+- **Resource limits.** Each job loads the panel it needs (about 550 calendar days) and exits. *Amended 2026-12-23 (owner approval):* a paper job may peak at **1 GB**, not 600 MB. Measured: evening ~0.66–0.68 GB, morning ~0.57 GB on a one-year panel; about 0.8 GB is expected at 550 days. A job lives for seconds, so the peak is brief, and the resident budget (P1, P3) is unchanged. Above 1 GB, the job is to be optimised, not the limit raised again.
 
 ## Alternatives considered
 
