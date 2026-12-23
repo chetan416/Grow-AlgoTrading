@@ -16,7 +16,7 @@
 | M8 | Backtesting & validation | Cost model (2026 STT), WFA/CPCV, DSR/PBO. Evaluate TF-1 alone, VB-1 alone, and both under shared limits (net return, drawdown, expectancy, profit factor, costs, turnover, risk-adjusted; does combining improve diversification?) | D9 analytics | Passes validation or is rejected. **Needs the historical-data decision first** | **Engine accepted on synthetic data** (M8_STATUS.md); verdicts wait for the data decision and D3 |
 | M9 | Independent risk | Risk engine, `RuleEvaluation` evidence, kill switch | D10 risk views | All limit tests | **Done** ([status](M9_STATUS.md); accepted 2026-12-23 with F1, F2) |
 | M10 | Paper trading | Paper broker, intents persisted before send | D11 | Operational gate (M10_PLAN D7) | **Built** ([status](M10_STATUS.md)); 20-session operational gate not started. Running it needs ~13 months of past bhavcopies (D10) and a verified NSE holiday list for 2027 (the risk gateway refuses unverified years; [M9_STATUS §6](M9_STATUS.md)) |
-| M11 | Control Center API | P3 FastAPI, REST/WS per `API_CONTRACTS.md`, serves `frontend/dist` | D12–D13 integration | UI works with P2 killed/restarted | |
+| M11 | Control Center API | P3 FastAPI, REST/WS per `API_CONTRACTS.md`, serves `frontend/dist` | D12–D13 integration | UI works with P2 killed/restarted | **Plan proposed** ([M11_PLAN](M11_PLAN.md)), awaiting approval |
 | M12 | Reconciliation | Unknown-status handling, restart recovery | D14 | Chaos tests | |
 | M13 | Regulatory & ops readiness | Compliance record, Groww written answers, static IP / algo-ID per NSE rules | D15 | Owner signs compliance record | |
 | M14 | Controlled LIVE | Smallest size, paid API tier | — | Owner deliberate activation | |
