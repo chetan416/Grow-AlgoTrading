@@ -37,7 +37,7 @@ Rules:
 
 ## Consequences
 
-- P1, P3 and the frontend are unchanged. P3 reads `trading.db` read-only, as ADR-0001 says.
+- P1 is unchanged. P3 reads `trading.db` read-only, as ADR-0001 says. *Amended 2026-12-23 at the owner's request:* P3 and the frontend gained read-only Portfolio, Orders, Risk and Research pages in M10 (API_CONTRACTS §5), instead of waiting for M11.
 - Service heartbeats for P2 come from job runs rather than a loop. The Control Center shows a P2 service as `IDLE` between runs, with its last run's outcome (M11).
 - Paper evidence depends on the Mac being awake at 09:02 on trading days. Misses are recorded and counted in the M10 operational gate.
 - LIVE (M14) will need order-state monitoring during the day. That is a separate decision there.

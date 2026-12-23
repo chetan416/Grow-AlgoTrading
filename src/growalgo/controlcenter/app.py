@@ -33,6 +33,14 @@ from growalgo.controlcenter.p1_view import (
     p1_process,
     service_status,
 )
+from growalgo.controlcenter.p2_view import (
+    lockout_state,
+    p2_component,
+    paper_orders,
+    paper_portfolio,
+    research_trials,
+    risk_status,
+)
 from growalgo.controlcenter.schemas import (
     CONTROL_CENTER_SOURCE,
     ApiError,
@@ -48,6 +56,10 @@ from growalgo.controlcenter.schemas import (
     HealthResponse,
     MarketDataStatusResponse,
     Meta,
+    PaperOrdersResponse,
+    PaperPortfolioResponse,
+    ResearchTrialsResponse,
+    RiskStatusResponse,
     ServiceCommandRequest,
     ServicesResponse,
     ServiceView,
@@ -74,12 +86,14 @@ from growalgo.controlcenter.security import (
 from growalgo.controlcenter.session import market_session
 from growalgo.controlcenter.telemetry import CachedTelemetry
 from growalgo.domain.calendar import NseCalendar
+from growalgo.domain.modes import TradingMode
 from growalgo.observability.events import EventEnvelope, EventType, Outcome
 from growalgo.observability.ids import new_id
 from growalgo.observability.services import SERVICE_REGISTRY, Process, ServiceKind, ServiceStatus
 from growalgo.security.redaction import register_secret
 from growalgo.storage.control_db import ControlDB, EventFilter
 from growalgo.storage.market_db import MarketReader
+from growalgo.storage.trading_reader import TradingReader, TrialReader
 
 API = "/api/v1"
 # Names only (P3 may not import growalgo.security.secrets). A test keeps this in
@@ -103,6 +117,7 @@ STREAM_PING_S = 5.0
 IMPORT_POLL_S = 1.0
 IMPORT_BATCH = 500
 MARKET_CURSOR = "import.market.rowid"
+PAPER_CURSOR = "import.paper.rowid"
 
 
 class ApiProblemError(Exception):
@@ -119,6 +134,8 @@ class P3Config:
     port: int = 8000
     dev: bool = False
     market_db_path: Path | None = None  # default: next to control.db
+    paper_db_path: Path | None = None  # default: <control.db dir>/paper/trading.db
+    experiments_db_path: Path | None = None  # default: next to control.db
     token: str = field(default_factory=new_session_token)
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
 
@@ -137,29 +154,38 @@ def create_app(config: P3Config) -> FastAPI:  # noqa: PLR0915 - route table in o
     started_at = config.clock()
     market_path = config.market_db_path or config.db_path.parent / "market.db"
     market = MarketReader(market_path)
+    paper = TradingReader(
+        config.paper_db_path or config.db_path.parent / "paper" / "trading.db", TradingMode.PAPER
+    )
+    trials = TrialReader(config.experiments_db_path or config.db_path.parent / "experiments.db")
     calendar = NseCalendar.bundled()
     inbox_display = str(market_path.parent / "inbox")
 
-    def import_p1_events() -> int:
-        """Copy new P1 events (market.db, read-only) into control.db's stream."""
-        cursor = db.meta_int(MARKET_CURSOR)
-        if market.max_event_rowid() < cursor:
-            cursor = 0  # market.db was recreated; event_id de-duplication makes this safe
+    def import_events(reader: MarketReader | TradingReader, key: str) -> int:
+        """Copy new P1 or P2 events (read-only source) into control.db's stream."""
+        cursor = db.meta_int(key)
+        if reader.max_event_rowid() < cursor:
+            cursor = 0  # source was recreated; event_id de-duplication makes this safe
         added = 0
         while True:
-            batch = market.events_after(cursor, IMPORT_BATCH)
+            batch = reader.events_after(cursor, IMPORT_BATCH)
             if not batch:
                 return added
             cursor = batch[-1][0]
-            added += db.import_events(
-                [e for _, e in batch], cursor_key=MARKET_CURSOR, cursor=cursor
-            )
+            added += db.import_events([e for _, e in batch], cursor_key=key, cursor=cursor)
             if len(batch) < IMPORT_BATCH:
                 return added
+
+    def import_p1_events() -> int:
+        return import_events(market, MARKET_CURSOR)
+
+    def import_paper_events() -> int:
+        return import_events(paper, PAPER_CURSOR)
 
     async def importer() -> None:
         while True:
             await asyncio.to_thread(import_p1_events)
+            await asyncio.to_thread(import_paper_events)
             await asyncio.sleep(IMPORT_POLL_S)
 
     @asynccontextmanager
@@ -182,6 +208,8 @@ def create_app(config: P3Config) -> FastAPI:  # noqa: PLR0915 - route table in o
             with contextlib.suppress(asyncio.CancelledError):
                 await task
             market.close()
+            paper.close()
+            trials.close()
             db.record(
                 source=CONTROL_CENTER_SOURCE,
                 type=EventType.SERVICE_STOPPED,
@@ -260,12 +288,8 @@ def create_app(config: P3Config) -> FastAPI:  # noqa: PLR0915 - route table in o
             detail="this process",
         )
         p1 = p1_component(p1_liveness(market.heartbeats(), config.clock()))
-        p2 = ComponentStatus(
-            component="P2_TRADING_ENGINE",
-            state="NOT_RUNNING",
-            last_heartbeat=None,
-            detail="not built yet (paper trading arrives in M10)",
-        )
+        p2 = p2_component(paper)
+        lockout, _, lockout_detail = lockout_state(paper)
         status = SystemStatus(
             mode=settings.mode,
             live_readiness=tuple(
@@ -273,8 +297,8 @@ def create_app(config: P3Config) -> FastAPI:  # noqa: PLR0915 - route table in o
             ),
             session=market_session(config.clock(), calendar),
             components=(p1, p2, p3),
-            lockout="UNKNOWN",
-            lockout_detail="Reported by the trading engine (P2), which is not running yet",
+            lockout=lockout,
+            lockout_detail=lockout_detail,
             recorded_commands=len(db.commands(limit=500)),
         )
         return SystemStatusResponse(data=status, meta=meta())
@@ -342,6 +366,28 @@ def create_app(config: P3Config) -> FastAPI:  # noqa: PLR0915 - route table in o
         latest_file = status.recent_files[0].received_at if status.recent_files else None
         m = meta().model_copy(update={"data_as_of": latest_file, "stale": status.stale})
         return MarketDataStatusResponse(data=status, meta=m)
+
+    # --- paper trading, risk, research (read-only; all simulated) ------------------
+
+    @app.get(f"{API}/paper/portfolio", response_model=PaperPortfolioResponse)
+    def paper_portfolio_view() -> PaperPortfolioResponse:
+        view = paper_portfolio(paper)
+        as_of = view.last_evening_at
+        return PaperPortfolioResponse(
+            data=view, meta=meta().model_copy(update={"data_as_of": as_of})
+        )
+
+    @app.get(f"{API}/paper/intents", response_model=PaperOrdersResponse)
+    def paper_orders_view() -> PaperOrdersResponse:
+        return PaperOrdersResponse(data=paper_orders(paper), meta=meta())
+
+    @app.get(f"{API}/risk/status", response_model=RiskStatusResponse)
+    def risk_status_view() -> RiskStatusResponse:
+        return RiskStatusResponse(data=risk_status(paper), meta=meta())
+
+    @app.get(f"{API}/research/trials", response_model=ResearchTrialsResponse)
+    def research_trials_view() -> ResearchTrialsResponse:
+        return ResearchTrialsResponse(data=research_trials(trials), meta=meta())
 
     # --- operator commands --------------------------------------------------------
 

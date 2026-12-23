@@ -56,7 +56,7 @@ export function Pill({ tone, children, title }: { tone: Tone; children: ReactNod
   );
 }
 
-export function KV({ k, v }: { k: string; v: ReactNode }) {
+export function KV({ k, v }: { k: ReactNode; v: ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-4 py-1">
       <span className="text-fg-2">{k}</span>

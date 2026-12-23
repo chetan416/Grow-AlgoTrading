@@ -47,3 +47,27 @@ export function ageLabel(seconds: number): string {
 export function shortId(id: string | null | undefined): string {
   return id ? `${id.slice(0, 6)}…${id.slice(-4)}` : "—";
 }
+
+const INR = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
+const INR2 = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Rupees, Indian digit grouping. `paise` keeps two decimals (prices, costs). */
+export function inr(n: number | null | undefined, paise = false): string {
+  if (n === null || n === undefined) return "—";
+  return `₹${(paise ? INR2 : INR).format(n)}`;
+}
+
+/** Signed rupees for P&L: always shows + or −, so sign never depends on colour alone. */
+export function signedInr(n: number | null | undefined): string {
+  if (n === null || n === undefined) return "—";
+  const sign = n > 0 ? "+" : n < 0 ? "−" : "";
+  return `${sign}₹${INR.format(Math.abs(n))}`;
+}
+
+/** A fraction as a percentage. `signed` adds + or − for returns. */
+export function pct(n: number | null | undefined, signed = false, digits = 2): string {
+  if (n === null || n === undefined) return "—";
+  const v = (n * 100).toFixed(digits);
+  if (!signed) return `${v}%`;
+  return n > 0 ? `+${v}%` : n < 0 ? `−${Math.abs(n * 100).toFixed(digits)}%` : `${v}%`;
+}

@@ -1,0 +1,397 @@
+{
+  "$defs": {
+    "Meta": {
+      "additionalProperties": false,
+      "properties": {
+        "data_as_of": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Data As Of"
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "is_mock": {
+          "description": "True only for the labelled demo dataset",
+          "title": "Is Mock",
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/$defs/TradingMode"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Cursor"
+        },
+        "stale": {
+          "default": false,
+          "title": "Stale",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "generated_at",
+        "mode",
+        "is_mock"
+      ],
+      "title": "Meta",
+      "type": "object"
+    },
+    "PaperFillView": {
+      "additionalProperties": false,
+      "properties": {
+        "costs": {
+          "title": "Costs",
+          "type": "number"
+        },
+        "price": {
+          "title": "Price",
+          "type": "number"
+        },
+        "quantity": {
+          "title": "Quantity",
+          "type": "integer"
+        },
+        "session": {
+          "format": "date",
+          "title": "Session",
+          "type": "string"
+        },
+        "slippage_bps": {
+          "title": "Slippage Bps",
+          "type": "number"
+        },
+        "status": {
+          "description": "FILLED, PARTIAL or a reason it did not fill",
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "status",
+        "quantity",
+        "price",
+        "costs",
+        "slippage_bps"
+      ],
+      "title": "PaperFillView",
+      "type": "object"
+    },
+    "PaperOrderView": {
+      "additionalProperties": false,
+      "properties": {
+        "exit_reasons": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Exit Reasons",
+          "type": "array"
+        },
+        "failed_rules": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Failed Rules",
+          "type": "array"
+        },
+        "fills": {
+          "items": {
+            "$ref": "#/$defs/PaperFillView"
+          },
+          "title": "Fills",
+          "type": "array"
+        },
+        "history": {
+          "items": {
+            "$ref": "#/$defs/StatusStepView"
+          },
+          "title": "History",
+          "type": "array"
+        },
+        "intent_id": {
+          "title": "Intent Id",
+          "type": "string"
+        },
+        "limit_price": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Limit Price"
+        },
+        "quantity": {
+          "title": "Quantity",
+          "type": "integer"
+        },
+        "reference_price": {
+          "title": "Reference Price",
+          "type": "number"
+        },
+        "risk_decision_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Risk Decision Id"
+        },
+        "risk_verdict": {
+          "anyOf": [
+            {
+              "enum": [
+                "APPROVED",
+                "REJECTED"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Risk Verdict"
+        },
+        "session": {
+          "description": "The session whose open the order is for",
+          "format": "date",
+          "title": "Session",
+          "type": "string"
+        },
+        "side": {
+          "enum": [
+            "BUY",
+            "SELL"
+          ],
+          "title": "Side",
+          "type": "string"
+        },
+        "signal_date": {
+          "format": "date",
+          "title": "Signal Date",
+          "type": "string"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "enum": [
+                "PROPOSED",
+                "RISK_APPROVED",
+                "RISK_REJECTED",
+                "SUBMITTING",
+                "SUBMITTED",
+                "UNKNOWN_PENDING_RECON",
+                "NOT_SENT",
+                "BROKER_REJECTED",
+                "RECON_NOT_FOUND",
+                "FILLED",
+                "PARTIAL",
+                "NOT_FILLED",
+                "CANCELLED",
+                "MISSED",
+                "EXPIRED"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Status"
+        },
+        "strategy_id": {
+          "title": "Strategy Id",
+          "type": "string"
+        },
+        "strategy_version": {
+          "title": "Strategy Version",
+          "type": "string"
+        },
+        "symbol": {
+          "title": "Symbol",
+          "type": "string"
+        }
+      },
+      "required": [
+        "intent_id",
+        "session",
+        "signal_date",
+        "strategy_id",
+        "strategy_version",
+        "symbol",
+        "side",
+        "quantity",
+        "reference_price",
+        "limit_price",
+        "exit_reasons",
+        "status",
+        "history",
+        "risk_verdict",
+        "risk_decision_id",
+        "failed_rules",
+        "fills"
+      ],
+      "title": "PaperOrderView",
+      "type": "object"
+    },
+    "PaperOrders": {
+      "additionalProperties": false,
+      "properties": {
+        "counts": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "description": "Every intent by its latest status",
+          "title": "Counts",
+          "type": "object"
+        },
+        "items": {
+          "description": "Newest first, at most 200",
+          "items": {
+            "$ref": "#/$defs/PaperOrderView"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "simulated": {
+          "const": true,
+          "default": true,
+          "title": "Simulated",
+          "type": "boolean"
+        },
+        "source": {
+          "$ref": "#/$defs/PaperSource"
+        },
+        "total": {
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "source",
+        "counts",
+        "total",
+        "items"
+      ],
+      "title": "PaperOrders",
+      "type": "object"
+    },
+    "PaperSource": {
+      "additionalProperties": false,
+      "properties": {
+        "available": {
+          "description": "False until the paper jobs have written trading.db",
+          "title": "Available",
+          "type": "boolean"
+        },
+        "detail": {
+          "title": "Detail",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "available",
+        "path",
+        "detail"
+      ],
+      "title": "PaperSource",
+      "type": "object"
+    },
+    "StatusStepView": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "detail": {
+          "title": "Detail",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "PROPOSED",
+            "RISK_APPROVED",
+            "RISK_REJECTED",
+            "SUBMITTING",
+            "SUBMITTED",
+            "UNKNOWN_PENDING_RECON",
+            "NOT_SENT",
+            "BROKER_REJECTED",
+            "RECON_NOT_FOUND",
+            "FILLED",
+            "PARTIAL",
+            "NOT_FILLED",
+            "CANCELLED",
+            "MISSED",
+            "EXPIRED"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "at",
+        "detail"
+      ],
+      "title": "StatusStepView",
+      "type": "object"
+    },
+    "TradingMode": {
+      "description": "Strictly separated operating modes.",
+      "enum": [
+        "RESEARCH",
+        "PAPER",
+        "LIVE"
+      ],
+      "title": "TradingMode",
+      "type": "string"
+    }
+  },
+  "$id": "growalgo/api/paper_orders_response.schema.json",
+  "additionalProperties": false,
+  "properties": {
+    "data": {
+      "$ref": "#/$defs/PaperOrders"
+    },
+    "meta": {
+      "$ref": "#/$defs/Meta"
+    }
+  },
+  "required": [
+    "data",
+    "meta"
+  ],
+  "title": "PaperOrdersResponse",
+  "type": "object"
+}

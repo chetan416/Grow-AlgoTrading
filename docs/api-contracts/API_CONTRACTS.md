@@ -100,6 +100,15 @@ Gemini's `DASHBOARD_API_CONTRACTS.md` and `deliverables/16_…` were reviewed. M
 
 Adopted from Gemini's list with the decisions in §3. **Implemented in M3.5** (schemas in `shared/contracts/api/`): `GET /session`, `/system/status`, `/services`, `/events`, `/traces/{trace_id}`, `/health/metrics`, `/settings`. **Added in M4:** `GET /marketdata/status` (freshness, inbox path, missing days, ingested files; schema `market_data_status_response`). `/services`, `/system/status` and `/health/metrics` now report P1 from its heartbeats; a heartbeat older than 30 s is `DISCONNECTED`, never `RUNNING`. Session phase gains `HOLIDAY`. Until P2 exists (M10) they report P3's own measurements and say `UNKNOWN` / `NOT_RUNNING` / `configured: null` for anything only the engine can know — never invented values. The rest arrive with the milestones listed.
 
+**Added in M10 (owner request, ahead of M11):** read-only views of the paper records and the backtest registry. P3 opens `data/paper/trading.db` (PAPER only: a file whose `meta.mode` is not PAPER is never shown) and `data/experiments.db` with `mode=ro` and never creates them; a missing file reads as "not run yet". Every paper and backtest model carries `simulated: true`, and the contract rejects `false`.
+
+- `GET /paper/portfolio` (`paper_portfolio_response`): paper capital, latest close, net and gross return since start, open positions, P&L by strategy (gross, costs, net), every session close, last completed evening run.
+- `GET /paper/intents` (`paper_orders_response`): the newest 200 order intents with their status history, the risk verdict and failed rules, and simulated fills; counts by latest status. Named `intents`, not `orders`: no P3 route may contain "order" (`test_no_dangerous_routes_exist`).
+- `GET /risk/status` (`risk_status_response`): lockout state and active causes with how each clears, computed with `risk.lockout.fold` (the engine's own code); risk's peak, last mark and drawdown; approved/rejected counts and rejections by rule; the newest 100 decisions and risk events.
+- `GET /research/trials` (`research_trials_response`): the newest 200 backtest trials with net and gross return, net Sharpe and drawdown, trades and costs; holdout claims.
+- `/system/status` now reports P2 from the paper records: `NOT_RUNNING` with the last completed evening run (P2 runs as scheduled jobs, ADR-0014), and the paper lockout state instead of `UNKNOWN`.
+- P3 copies `trading.db`'s events into its stream as it does P1's, so paper fills, risk decisions and lockouts appear in Traces & Events.
+
 | Endpoint | Purpose | Backend milestone that makes it real |
 |---|---|---|
 | `GET /system/status` | Mode, session state, process heartbeats, feed age, lockouts | M11 (heartbeats exist from M4) |

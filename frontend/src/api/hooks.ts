@@ -7,3 +7,8 @@ export const useHealth = () => useQuery({ queryKey: ["health"], queryFn: api.hea
 export const useServices = () => useQuery({ queryKey: ["services"], queryFn: api.services, refetchInterval: 5000 });
 export const useSettings = () => useQuery({ queryKey: ["settings"], queryFn: api.settings, staleTime: 30_000 });
 export const useMarketData = () => useQuery({ queryKey: ["market-data"], queryFn: api.marketData, refetchInterval: 5000 });
+// Paper records change a few times a day (scheduled jobs, ADR-0014): poll slowly.
+export const usePaperPortfolio = () => useQuery({ queryKey: ["paper-portfolio"], queryFn: api.paperPortfolio, refetchInterval: 15_000 });
+export const usePaperIntents = () => useQuery({ queryKey: ["paper-intents"], queryFn: api.paperIntents, refetchInterval: 15_000 });
+export const useRiskStatus = () => useQuery({ queryKey: ["risk-status"], queryFn: api.riskStatus, refetchInterval: 15_000 });
+export const useResearchTrials = () => useQuery({ queryKey: ["research-trials"], queryFn: api.researchTrials, refetchInterval: 60_000 });

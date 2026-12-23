@@ -261,6 +261,232 @@ class MarketDataStatusResponse(_Model):
     meta: Meta
 
 
+# --- paper trading, risk, research (M10) -------------------------------------------------
+# Paper records are simulated. Every paper model carries ``simulated: true`` so the
+# UI can never show them as real trading (CLAUDE.md §8.2).
+
+IntentStatusName = Literal[
+    "PROPOSED",
+    "RISK_APPROVED",
+    "RISK_REJECTED",
+    "SUBMITTING",
+    "SUBMITTED",
+    "UNKNOWN_PENDING_RECON",
+    "NOT_SENT",
+    "BROKER_REJECTED",
+    "RECON_NOT_FOUND",
+    "FILLED",
+    "PARTIAL",
+    "NOT_FILLED",
+    "CANCELLED",
+    "MISSED",
+    "EXPIRED",
+]
+"""Same values as ``execution.lifecycle.IntentStatus`` (P3 may not import it; a test
+keeps them in step)."""
+
+LockoutStateName = Literal["UNKNOWN", "UNLOCKED", "REDUCE_ONLY", "HALTED"]
+
+
+class PaperSource(_Model):
+    available: bool = Field(description="False until the paper jobs have written trading.db")
+    path: str
+    detail: str
+
+
+class CycleStepView(_Model):
+    session: date
+    step: str
+    completed_at: AwareDatetime
+    detail: str
+
+
+class PaperSnapshotView(_Model):
+    session: date
+    equity: float
+    cash: float
+    exposure: float
+    costs_cum: float
+
+
+class PaperPositionView(_Model):
+    symbol: str
+    shares: float
+    strategy_id: str | None = Field(description="Strategy of the last filled BUY")
+    entry_session: date | None
+    entry_price: float | None = Field(description="Fill price of the last BUY, before any split")
+
+
+class StrategyPnlView(_Model):
+    strategy_id: str
+    net_pnl: float
+    costs: float
+    gross_pnl: float = Field(description="net_pnl + costs: what the trades made before costs")
+
+
+class PaperPortfolio(_Model):
+    simulated: Literal[True] = True
+    source: PaperSource
+    capital_inr: float | None
+    start: date | None
+    latest: PaperSnapshotView | None
+    net_return: float | None = Field(description="latest equity / capital - 1, after costs")
+    gross_return: float | None = Field(description="(latest equity + costs paid) / capital - 1")
+    positions: tuple[PaperPositionView, ...]
+    strategies: tuple[StrategyPnlView, ...]
+    history: tuple[PaperSnapshotView, ...] = Field(description="Session closes, oldest first")
+    last_evening: date | None = Field(description="Last session whose evening run completed")
+    last_evening_at: AwareDatetime | None
+    recent_steps: tuple[CycleStepView, ...]
+
+
+class PaperPortfolioResponse(_Model):
+    data: PaperPortfolio
+    meta: Meta
+
+
+class StatusStepView(_Model):
+    status: IntentStatusName
+    at: AwareDatetime
+    detail: str
+
+
+class PaperFillView(_Model):
+    session: date
+    status: str = Field(description="FILLED, PARTIAL or a reason it did not fill")
+    quantity: int
+    price: float
+    costs: float
+    slippage_bps: float
+
+
+class PaperOrderView(_Model):
+    intent_id: str
+    session: date = Field(description="The session whose open the order is for")
+    signal_date: date
+    strategy_id: str
+    strategy_version: str
+    symbol: str
+    side: Literal["BUY", "SELL"]
+    quantity: int
+    reference_price: float
+    limit_price: float | None
+    exit_reasons: tuple[str, ...]
+    status: IntentStatusName | None
+    history: tuple[StatusStepView, ...]
+    risk_verdict: Literal["APPROVED", "REJECTED"] | None
+    risk_decision_id: str | None
+    failed_rules: tuple[str, ...]
+    fills: tuple[PaperFillView, ...]
+
+
+class PaperOrders(_Model):
+    simulated: Literal[True] = True
+    source: PaperSource
+    counts: dict[str, int] = Field(description="Every intent by its latest status")
+    total: int
+    items: tuple[PaperOrderView, ...] = Field(description="Newest first, at most 200")
+
+
+class PaperOrdersResponse(_Model):
+    data: PaperOrders
+    meta: Meta
+
+
+class LockoutCauseView(_Model):
+    cause: str
+    since: AwareDatetime
+    session: date | None
+    actor: str
+    detail: str
+    clears: str = Field(description="How this cause is lifted")
+
+
+class RiskEventView(_Model):
+    at: AwareDatetime
+    kind: Literal["ENTER", "CLEAR", "MARK", "PEAK_RESET"]
+    cause: str | None
+    session: date | None
+    value: float | None
+    actor: str
+    detail: str
+
+
+class RiskDecisionView(_Model):
+    decision_id: str
+    decided_at: AwareDatetime
+    intent_id: str
+    verdict: Literal["APPROVED", "REJECTED"]
+    strategy_id: str
+    symbol: str
+    side: Literal["BUY", "SELL"]
+    session: date
+    failed_rules: tuple[str, ...]
+    config_hash: str
+
+
+class RiskStatus(_Model):
+    simulated: Literal[True] = True
+    source: PaperSource
+    lockout: LockoutStateName
+    causes: tuple[LockoutCauseView, ...]
+    exits_allowed: bool | None
+    peak_equity: float | None = Field(description="Risk's own peak, from its close marks")
+    last_mark: float | None
+    last_mark_session: date | None
+    drawdown: float | None = Field(description="From risk's peak to its last mark")
+    approved: int
+    rejected: int
+    rejections_by_rule: dict[str, int]
+    decisions: tuple[RiskDecisionView, ...] = Field(description="Newest first, at most 100")
+    events: tuple[RiskEventView, ...] = Field(description="Newest first, at most 100")
+
+
+class RiskStatusResponse(_Model):
+    data: RiskStatus
+    meta: Meta
+
+
+class TrialView(_Model):
+    trial_id: int
+    recorded_at: AwareDatetime
+    evaluation_set: str
+    strategies: tuple[str, ...]
+    segment: str
+    first_date: date
+    last_date: date
+    code_version: str
+    cost_version: str
+    dataset_fingerprint: str
+    note: str
+    net_total_return: float | None
+    gross_total_return: float | None
+    net_sharpe: float | None
+    net_max_drawdown: float | None
+    trades: int | None
+    costs_paid: float | None
+
+
+class HoldoutClaimView(_Model):
+    evaluation_set: str
+    claimed_at: AwareDatetime
+    code_version: str
+
+
+class ResearchTrials(_Model):
+    simulated: Literal[True] = True
+    available: bool = Field(description="False until a backtest has been recorded")
+    path: str
+    total: int
+    items: tuple[TrialView, ...] = Field(description="Newest first, at most 200")
+    holdout_claims: tuple[HoldoutClaimView, ...]
+
+
+class ResearchTrialsResponse(_Model):
+    data: ResearchTrials
+    meta: Meta
+
+
 # --- events / traces / stream --------------------------------------------------------
 
 
@@ -316,5 +542,9 @@ API_MODELS: dict[str, type[BaseModel]] = {
     "stream_event_message": StreamEventMessage,
     "stream_ping_message": StreamPingMessage,
     "market_data_status_response": MarketDataStatusResponse,
+    "paper_portfolio_response": PaperPortfolioResponse,
+    "paper_orders_response": PaperOrdersResponse,
+    "risk_status_response": RiskStatusResponse,
+    "research_trials_response": ResearchTrialsResponse,
 }
 """Exported to ``shared/contracts/api/<name>.schema.json``."""

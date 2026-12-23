@@ -82,6 +82,15 @@
   - **Peak now ~660 MB** for one evening (panel ~550 MB, strategies ~110 MB), in about 1.5 s. That is still above the 600 MB target, and a full 550-day panel (~375 sessions) would be larger, roughly 800 MB by row count. **Open for the owner** (see the step 4 report).
   - On the same copy, one evening, morning and evening ran clean on real configs: 5 entries proposed, approved, filled and settled, replay matched.
 
+## Control Center pages (owner request, 2026-12-23)
+
+The owner asked for the frontend to show what M8–M10 built, ahead of M11. Read-only throughout; nothing in P3 can place, change or cancel an order.
+
+- **Backend (P3):** `storage/trading_reader.py` (read-only `trading.db` and `experiments.db`, PAPER only), `controlcenter/p2_view.py`, four routes (`/paper/portfolio`, `/paper/intents`, `/risk/status`, `/research/trials`; API_CONTRACTS §5). `/system/status` reports P2's last evening run and the paper lockout. Paper events now reach the Traces & Events stream.
+- **Frontend:** pages G Portfolio, F Orders, E Risk and J Research replace their placeholders. Every paper page carries a SIMULATED banner and the backtest page a BACKTEST banner; P&L shows its sign in text, not only in colour. Overview, Signals and Performance stay placeholders (M11).
+- **Not included:** an equity chart. The pages use tables; a chart library (Recharts is in the CLAUDE.md candidate list) is a new dependency, left for M11.
+- **Tests:** `tests/test_p3_paper.py` (6: a real paper round trip read back through the API, a reconciliation halt, a LIVE file refused, trials, contract names in step with the engine); `frontend/src/test/paper.test.tsx` (8).
+
 ## Owner actions outstanding
 
 - The backfill itself: about 13 months of bhavcopies, plus corporate actions over the same range.

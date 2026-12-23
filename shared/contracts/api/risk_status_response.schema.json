@@ -1,0 +1,441 @@
+{
+  "$defs": {
+    "LockoutCauseView": {
+      "additionalProperties": false,
+      "properties": {
+        "actor": {
+          "title": "Actor",
+          "type": "string"
+        },
+        "cause": {
+          "title": "Cause",
+          "type": "string"
+        },
+        "clears": {
+          "description": "How this cause is lifted",
+          "title": "Clears",
+          "type": "string"
+        },
+        "detail": {
+          "title": "Detail",
+          "type": "string"
+        },
+        "session": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Session"
+        },
+        "since": {
+          "format": "date-time",
+          "title": "Since",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cause",
+        "since",
+        "session",
+        "actor",
+        "detail",
+        "clears"
+      ],
+      "title": "LockoutCauseView",
+      "type": "object"
+    },
+    "Meta": {
+      "additionalProperties": false,
+      "properties": {
+        "data_as_of": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Data As Of"
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "is_mock": {
+          "description": "True only for the labelled demo dataset",
+          "title": "Is Mock",
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/$defs/TradingMode"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Cursor"
+        },
+        "stale": {
+          "default": false,
+          "title": "Stale",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "generated_at",
+        "mode",
+        "is_mock"
+      ],
+      "title": "Meta",
+      "type": "object"
+    },
+    "PaperSource": {
+      "additionalProperties": false,
+      "properties": {
+        "available": {
+          "description": "False until the paper jobs have written trading.db",
+          "title": "Available",
+          "type": "boolean"
+        },
+        "detail": {
+          "title": "Detail",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "available",
+        "path",
+        "detail"
+      ],
+      "title": "PaperSource",
+      "type": "object"
+    },
+    "RiskDecisionView": {
+      "additionalProperties": false,
+      "properties": {
+        "config_hash": {
+          "title": "Config Hash",
+          "type": "string"
+        },
+        "decided_at": {
+          "format": "date-time",
+          "title": "Decided At",
+          "type": "string"
+        },
+        "decision_id": {
+          "title": "Decision Id",
+          "type": "string"
+        },
+        "failed_rules": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Failed Rules",
+          "type": "array"
+        },
+        "intent_id": {
+          "title": "Intent Id",
+          "type": "string"
+        },
+        "session": {
+          "format": "date",
+          "title": "Session",
+          "type": "string"
+        },
+        "side": {
+          "enum": [
+            "BUY",
+            "SELL"
+          ],
+          "title": "Side",
+          "type": "string"
+        },
+        "strategy_id": {
+          "title": "Strategy Id",
+          "type": "string"
+        },
+        "symbol": {
+          "title": "Symbol",
+          "type": "string"
+        },
+        "verdict": {
+          "enum": [
+            "APPROVED",
+            "REJECTED"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        }
+      },
+      "required": [
+        "decision_id",
+        "decided_at",
+        "intent_id",
+        "verdict",
+        "strategy_id",
+        "symbol",
+        "side",
+        "session",
+        "failed_rules",
+        "config_hash"
+      ],
+      "title": "RiskDecisionView",
+      "type": "object"
+    },
+    "RiskEventView": {
+      "additionalProperties": false,
+      "properties": {
+        "actor": {
+          "title": "Actor",
+          "type": "string"
+        },
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "cause": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cause"
+        },
+        "detail": {
+          "title": "Detail",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "ENTER",
+            "CLEAR",
+            "MARK",
+            "PEAK_RESET"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "session": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Session"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "at",
+        "kind",
+        "cause",
+        "session",
+        "value",
+        "actor",
+        "detail"
+      ],
+      "title": "RiskEventView",
+      "type": "object"
+    },
+    "RiskStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "approved": {
+          "title": "Approved",
+          "type": "integer"
+        },
+        "causes": {
+          "items": {
+            "$ref": "#/$defs/LockoutCauseView"
+          },
+          "title": "Causes",
+          "type": "array"
+        },
+        "decisions": {
+          "description": "Newest first, at most 100",
+          "items": {
+            "$ref": "#/$defs/RiskDecisionView"
+          },
+          "title": "Decisions",
+          "type": "array"
+        },
+        "drawdown": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "From risk's peak to its last mark",
+          "title": "Drawdown"
+        },
+        "events": {
+          "description": "Newest first, at most 100",
+          "items": {
+            "$ref": "#/$defs/RiskEventView"
+          },
+          "title": "Events",
+          "type": "array"
+        },
+        "exits_allowed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Exits Allowed"
+        },
+        "last_mark": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Mark"
+        },
+        "last_mark_session": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Mark Session"
+        },
+        "lockout": {
+          "enum": [
+            "UNKNOWN",
+            "UNLOCKED",
+            "REDUCE_ONLY",
+            "HALTED"
+          ],
+          "title": "Lockout",
+          "type": "string"
+        },
+        "peak_equity": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Risk's own peak, from its close marks",
+          "title": "Peak Equity"
+        },
+        "rejected": {
+          "title": "Rejected",
+          "type": "integer"
+        },
+        "rejections_by_rule": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Rejections By Rule",
+          "type": "object"
+        },
+        "simulated": {
+          "const": true,
+          "default": true,
+          "title": "Simulated",
+          "type": "boolean"
+        },
+        "source": {
+          "$ref": "#/$defs/PaperSource"
+        }
+      },
+      "required": [
+        "source",
+        "lockout",
+        "causes",
+        "exits_allowed",
+        "peak_equity",
+        "last_mark",
+        "last_mark_session",
+        "drawdown",
+        "approved",
+        "rejected",
+        "rejections_by_rule",
+        "decisions",
+        "events"
+      ],
+      "title": "RiskStatus",
+      "type": "object"
+    },
+    "TradingMode": {
+      "description": "Strictly separated operating modes.",
+      "enum": [
+        "RESEARCH",
+        "PAPER",
+        "LIVE"
+      ],
+      "title": "TradingMode",
+      "type": "string"
+    }
+  },
+  "$id": "growalgo/api/risk_status_response.schema.json",
+  "additionalProperties": false,
+  "properties": {
+    "data": {
+      "$ref": "#/$defs/RiskStatus"
+    },
+    "meta": {
+      "$ref": "#/$defs/Meta"
+    }
+  },
+  "required": [
+    "data",
+    "meta"
+  ],
+  "title": "RiskStatusResponse",
+  "type": "object"
+}

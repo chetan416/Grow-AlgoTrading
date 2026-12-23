@@ -8,7 +8,11 @@ import { TopCommandBar } from "./components/TopCommandBar";
 import { AgentsPage } from "./pages/AgentsPage";
 import { HealthPage } from "./pages/HealthPage";
 import { MarketDataPage } from "./pages/MarketDataPage";
+import { OrdersPage } from "./pages/OrdersPage";
 import { PlaceholderPage } from "./pages/PlaceholderPage";
+import { PortfolioPage } from "./pages/PortfolioPage";
+import { ResearchPage } from "./pages/ResearchPage";
+import { RiskPage } from "./pages/RiskPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TraceDetailPage } from "./pages/TraceDetailPage";
 import { TracesPage } from "./pages/TracesPage";
@@ -26,6 +30,10 @@ export function Shell() {
             <Route path="/traces/:traceId" element={<TraceDetailPage />} />
             <Route path="/health" element={<HealthPage />} />
             <Route path="/data" element={<MarketDataPage />} />
+            <Route path="/risk" element={<RiskPage />} />
+            <Route path="/orders" element={<OrdersPage />} />
+            <Route path="/portfolio" element={<PortfolioPage />} />
+            <Route path="/research" element={<ResearchPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             {PAGES.filter((p) => p.available).map((p) => (
               <Route key={p.key} path={p.path} element={<PlaceholderPage code={p.key} title={p.label} milestone={p.available ?? ""} />} />

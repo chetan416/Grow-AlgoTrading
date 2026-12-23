@@ -9,6 +9,10 @@ import type {
   EventsResponse,
   HealthResponse,
   MarketDataStatusResponse,
+  PaperOrdersResponse,
+  PaperPortfolioResponse,
+  ResearchTrialsResponse,
+  RiskStatusResponse,
   ServicesResponse,
   SessionInfo,
   SettingsResponse,
@@ -21,6 +25,10 @@ import {
   validateEventsResponse,
   validateHealthResponse,
   validateMarketDataStatusResponse,
+  validatePaperOrdersResponse,
+  validatePaperPortfolioResponse,
+  validateResearchTrialsResponse,
+  validateRiskStatusResponse,
   validateServicesResponse,
   validateSessionInfo,
   validateSettingsResponse,
@@ -151,6 +159,13 @@ export const api = {
   marketData: () =>
     get<MarketDataStatusResponse>("/marketdata/status", validateMarketDataStatusResponse, "market data status"),
   services: () => get<ServicesResponse>("/services", validateServicesResponse, "services"),
+  // Read-only, simulated paper records and backtest trials (M8-M10).
+  paperPortfolio: () =>
+    get<PaperPortfolioResponse>("/paper/portfolio", validatePaperPortfolioResponse, "paper portfolio"),
+  paperIntents: () => get<PaperOrdersResponse>("/paper/intents", validatePaperOrdersResponse, "paper orders"),
+  riskStatus: () => get<RiskStatusResponse>("/risk/status", validateRiskStatusResponse, "risk status"),
+  researchTrials: () =>
+    get<ResearchTrialsResponse>("/research/trials", validateResearchTrialsResponse, "backtest trials"),
   events: (q: EventQuery) => get<EventsResponse>(`/events?${eventQueryString(q)}`, validateEventsResponse, "events"),
   trace: (traceId: string, dataset: Dataset) =>
     get<TraceResponse>(
