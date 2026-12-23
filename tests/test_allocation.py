@@ -65,6 +65,24 @@ def test_weight_cap_of_ten_percent_binds_on_tight_stops() -> None:
     assert (d.shares, d.binding) == (1_000, Binding.WEIGHT)  # 10 % of equity
 
 
+def test_limit_orders_are_sized_at_the_limit() -> None:
+    """Owner decision F1 (M9_STATUS §5): money caps use the most the order can cost."""
+    c = EntryCandidate(VB, "X", DAY, 1.0, 0.01, 100.0, 1e7, 102.0)
+    [d] = allocate([c], Book(cash=EQUITY), policy())
+    # 10 % of 10 lakh / Rs 102 = 980 shares (980.39), notional at the limit.
+    assert (d.shares, d.binding) == (980, Binding.WEIGHT)
+    assert d.notional == pytest.approx(980 * 102.0)
+    # Risk per trade still uses the stop distance from the close: 0.5 % of 10 lakh
+    # / (5 % x Rs 100) = 1,000 shares, so the weight cap binds first.
+    wide = EntryCandidate(VB, "Y", DAY, 1.0, 0.05, 100.0, 1e7, 102.0)
+    [w] = allocate([wide], Book(cash=EQUITY), policy())
+    assert (w.shares, w.binding) == (980, Binding.WEIGHT)
+    # A limit below the close never inflates the size.
+    low = EntryCandidate(VB, "Z", DAY, 1.0, 0.01, 100.0, 1e7, 98.0)
+    [z] = allocate([low], Book(cash=EQUITY), policy())
+    assert z.shares == 1_000
+
+
 def test_overlap_goes_to_the_priority_strategy_and_is_recorded() -> None:
     out = decisions([cand("X", VB, stop=0.05), cand("X", TF, stop=0.05)])
     assert out[("tf1", "X")].accepted

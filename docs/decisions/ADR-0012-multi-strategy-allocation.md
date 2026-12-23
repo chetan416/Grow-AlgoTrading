@@ -69,10 +69,12 @@ Applied in this order:
 | Cap | Formula |
 |---|---|
 | `RISK` | `risk_per_trade × equity / (stop_pct × ref_price)` |
-| `WEIGHT` | `max_weight × equity / ref_price` (10 %, both strategies combined) |
+| `WEIGHT` | `max_weight × equity / sizing_price` (10 %, both strategies combined) |
 | `PARTICIPATION` | `1 % × signal-day volume` |
-| `CASH` | `(cash − 20 % × equity − already allocated today) / ref_price` |
-| `STRATEGY_BUDGET` | `(max_exposure × equity − strategy's current exposure) / ref_price` |
+| `CASH` | `(cash − 20 % × equity − already allocated today) / sizing_price` |
+| `STRATEGY_BUDGET` | `(max_exposure × equity − strategy's current exposure) / sizing_price` |
+
+`sizing_price` is the order's limit price when it has one (and it is above the close), else `ref_price`: the most one share can cost, which is what the risk gateway measures. **Owner decision F1, 2026-12-23** ([M9_STATUS §5](../milestones/M9_STATUS.md)). Before it, VB-1 entries sized at the 10 % cap were rejected by risk whenever their limit sat above the close.
 
 - **Initial budgets:** 5 positions and 50 % of equity per strategy. These are neutral, not tuned. M8 measures how binding they are; the owner decides any change.
 - **Pending exits** free neither cash nor slots at the same open: the sale has not settled.

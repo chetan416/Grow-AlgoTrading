@@ -1,6 +1,6 @@
 # M9 — Independent risk engine
 
-> **Status:** Implemented and tested (steps 1–6). **Awaiting owner review.** · **Branch:** `feature/trading-engine` · **Plan:** [M9_PLAN.md](M9_PLAN.md) (approved 2026-12-23, D1–D8 as recommended)
+> **Status:** **Accepted by the owner (2026-12-23)**, with decisions F1 (a) and F2 (accept for paper) in §5. · **Branch:** `feature/trading-engine` · **Plan:** [M9_PLAN.md](M9_PLAN.md) (approved 2026-12-23, D1–D8 as recommended)
 > **Scope limits that still hold:** this milestone does not authorise live trading, historical data purchases or a capital amount. LIVE stays refused by the gateway (`mode.allowed`: "readiness checks are M15"), and both strategies ship **disabled** in the LIVE limits.
 
 ## 1. Objective
@@ -60,7 +60,7 @@ In a backtest the last two boxes are skipped: no `trading.db`, and the decision 
 
 ## 5. Findings for the owner (information, not tuning)
 
-Both came out of step 5. Neither changes a limit or the allocator; each needs a decision.
+Both came out of step 5. **Owner decisions (2026-12-23): F1 option (a), implemented; F2 accepted for paper trading, to be revisited with the capital amount.** Neither changed a risk limit.
 
 **F1. The allocator sizes at the signal close; risk measures at the limit price.** For a limit order, risk counts the most the order could cost (quantity × limit). The allocator sizes at the reference close. VB-1 sets its limit at close × (1 + p) and its stop at 2p, where p is the ATR fraction (floored at 1.5 %). When p < 2.5 %, the 10 % weight cap binds, and the order measured at its limit is 10 % × (1 + p), above the cap, **so every such VB-1 entry is rejected**. Near the cash floor the same gap makes `exposure.cash_floor` reject. TF-1 places market orders and is unaffected.
 
@@ -79,6 +79,8 @@ Options:
 - **(a) Recommended:** the allocator sizes limit orders at the limit price (the cost risk will measure). Positions shrink by p (about 2–3 %), the two layers agree by construction, and the risk limits stay as they are. This changes M8 sizing for VB-1 slightly, so it needs approval.
 - **(b)** Risk measures entries at the reference close. Rejected as a recommendation: it relaxes a risk control so that more trades get through.
 
+**Done (option a):** `portfolio/allocation.py` divides the weight, cash and strategy-budget caps by the limit price when an order has one (`test_limit_orders_are_sized_at_the_limit`, `test_a_limit_order_is_sized_at_its_limit_so_risk_agrees`). Re-measured on the same three synthetic panels, risk rejected **0** entries in each (before: 0, 12, 14), the cash-floor rejections included: they had the same cause.
+
 **F2. Halved sizes fall under the minimum order below ₹10 lakh of equity.** Halved, the 10 % cap is 5 % of equity. The allocator's minimum notional is ₹50,000. Below ₹10 lakh of equity, a halved position is under the minimum, so **the soft drawdown limit stops new entries instead of halving them** (`test_below_rs_10_lakh_a_halved_size_is_under_the_minimum_order`). This is not necessarily wrong; it is stricter than the plan described. It matters for whatever capital amount the owner eventually chooses (still unapproved). Choices: accept it and document it, or set the minimum notional relative to equity. My recommendation is to accept it for paper trading and decide alongside the capital amount.
 
 On these synthetic panels the daily-loss and drawdown limits never fired: trailing stops kept the maximum drawdown under 8 %. They fire in the purpose-built tests. How often they would fire on real history is unknown until the data decision.
@@ -91,11 +93,7 @@ On these synthetic panels the daily-loss and drawdown limits never fired: traili
 
 ## 7. Owner items
 
-New:
-
-1. **F1:** approve (a), choose (b), or something else.
-2. **F2:** accept the soft-limit behaviour below ₹10 lakh, or change the minimum notional.
-3. Review and accept M9.
+Decided 2026-12-23: F1 (a), F2 accepted for paper, M9 accepted.
 
 Still open from earlier milestones: contract-note charge lines (M8 D3); ADR-0012 and ADR-0013 acceptance; BACKTEST as a mode vs. the `run_kind` label; mapping the repo onto the CLAUDE.md V2 milestone numbers, and `PROJECT_STATUS.md` (V2 §20); the historical-data decision.
 

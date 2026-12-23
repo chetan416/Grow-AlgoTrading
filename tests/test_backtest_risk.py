@@ -192,17 +192,18 @@ def test_risk_agrees_with_the_allocator_when_nothing_binds(
     np.testing.assert_allclose(with_risk.equity, without.equity)
 
 
-def test_a_limit_above_the_close_breaches_the_weight_cap_at_full_size(
+def test_a_limit_order_is_sized_at_its_limit_so_risk_agrees(
     schedule: CostSchedule, limits: RiskLimits
 ) -> None:
-    """The open question for the owner: the allocator sizes at the close, risk
-    measures at the limit. At the 10 % cap, any limit above the close is > 10 %."""
+    """Owner decision F1 (M9_STATUS §5): the allocator sizes a limit order at the
+    limit, the price risk measures it at. 10 % x Rs 20 lakh / Rs 102 = 1,960 shares,
+    not the 2,000 a close-based size would give (which risk would reject at 10.2 %)."""
     flat = build(np.full((6, len(SYMBOLS)), 100.0), SYMBOLS)
     r = run(flat, schedule, limits, {1: ("AAA",)}, markup=0.02)
-    assert r.risk is not None and r.open_positions == {}
-    [rejected] = r.risk.rejected
-    assert [e.rule_id for e in rejected.failed] == ["exposure.position"]
-    assert r.risk.rejections_by_rule == {"exposure.position": 1}
+    assert r.risk is not None and r.risk.rejected == [] and r.risk.approved == 1
+    assert r.open_positions == {"AAA": 1_960}
+    [d] = r.decisions
+    assert d.shares == 1_960 and d.notional == pytest.approx(1_960 * 102.0)
 
 
 def test_daily_loss_blocks_the_next_session_only(

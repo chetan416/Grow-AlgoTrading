@@ -19,7 +19,8 @@ Policy, in the order it is applied:
 4. **Order of filling:** by priority, then each strategy's own score.
 5. **Limits:** global position count; per-strategy position count and
    exposure budget; per-stock weight; minimum cash; participation; minimum
-   notional. Every candidate gets a decision with a reason code.
+   notional. Every candidate gets a decision with a reason code. Money caps
+   are measured at the limit price of a limit order (owner decision F1, M9).
 
 Exits never pass through here: an exit is never blocked by allocation.
 """
@@ -150,6 +151,13 @@ def _valid(c: EntryCandidate) -> bool:
     return all(math.isfinite(v) for v in values) and c.ref_price > 0 and c.stop_pct > 0
 
 
+def _sizing_price(c: EntryCandidate) -> float:
+    """The most one share can cost: the limit when set (and above the close)."""
+    if c.max_entry_price is not None and math.isfinite(c.max_entry_price):
+        return max(c.max_entry_price, c.ref_price)
+    return c.ref_price
+
+
 def allocate(
     candidates: Sequence[EntryCandidate], book: Book, policy: AllocationPolicy
 ) -> list[AllocationDecision]:
@@ -196,19 +204,23 @@ def allocate(
         elif per_strategy_count[sid] >= budget.max_positions:
             out.append(AllocationDecision(c, Decision.STRATEGY_MAX_POSITIONS))
         else:
+            # Money caps use the most the order can cost: its limit price if it has
+            # one, else the signal close (owner decision F1, M9_STATUS §5). The risk
+            # cap uses the stop distance from the close, as the risk gateway does.
+            price = _sizing_price(c)
             caps = {
                 Binding.RISK: policy.risk_per_trade * equity / (c.stop_pct * c.ref_price),
-                Binding.WEIGHT: policy.max_weight * equity / c.ref_price,
+                Binding.WEIGHT: policy.max_weight * equity / price,
                 Binding.PARTICIPATION: policy.max_participation * c.day_volume,
-                Binding.CASH: max(spendable, 0.0) / c.ref_price,
+                Binding.CASH: max(spendable, 0.0) / price,
                 Binding.STRATEGY_BUDGET: max(
                     budget.max_exposure * equity - per_strategy_exposure[sid], 0.0
                 )
-                / c.ref_price,
+                / price,
             }
             binding = min(caps, key=lambda b: caps[b])
             shares = math.floor(caps[binding])
-            notional = shares * c.ref_price
+            notional = shares * price
             if notional < policy.min_notional_inr:
                 out.append(
                     AllocationDecision(c, Decision.BELOW_MIN_NOTIONAL, shares, notional, binding)

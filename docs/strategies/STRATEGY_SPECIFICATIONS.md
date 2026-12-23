@@ -45,7 +45,7 @@ Back-adjusted prices before an ex-date are scaled by future factors, so any **ru
 - `atr_pct(t) = ATR20_adj(t) / close_adj(t)` is a percentage, so the same value results whether or not the prices are adjusted.
 - Stop distance in rupees = `k_stop × atr_pct(t) × ref_price`.
 - Shares = `floor( min( r_trade × E / stop_distance , w_max × E / ref_price ) )`.
-- **[M7]** `ref_price` is the **raw close of day *t***, not `raw_open(t+1)`: the quantity must be fixed before the open is known. If the fill price would push the notional above `w_max`, the fill simulator (M8) and the paper broker (M10) reduce the quantity; they never increase it.
+- **[M7]** `ref_price` is the **raw close of day *t***, not `raw_open(t+1)`: the quantity must be fixed before the open is known. If the fill price would push the notional above `w_max`, the fill simulator (M8) and the paper broker (M10) reduce the quantity; they never increase it. **[M9, owner decision F1]** For a limit order (VB-1) the money caps (weight, cash, strategy budget) divide by the limit price instead of `ref_price`, because that is the most the order can cost and what the risk gateway measures; the risk cap still uses the stop distance from `ref_price`.
 - **[M7]** Further caps, applied by the shared allocator across both strategies combined (ADR-0012): participation ≤ 1 % of the signal day's volume, the 20 % cash floor, and a per-strategy budget (initially 5 positions and 50 % of equity each).
 - Defaults (G09; M9 makes them binding):
   - `r_trade = 0.5 %` of equity risked per trade
