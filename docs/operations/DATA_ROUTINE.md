@@ -49,6 +49,18 @@ You don't need the other reports in NSE's multi-report bundle. `REG_IND<ddmmyy>.
 - `1.0` means "checked, no price adjustment needed".
 - `reason` is required.
 
+## Once, before paper trading: the backfill (M10 D10)
+
+The strategies need 260 sessions of a stock's history before they can trade it. Paper trading starts usefully only after about 13 months of past bhavcopies are stored.
+
+1. For each past trading day from about **November 2025** up to the first day already stored (`quantpilot-data status` shows it), download that day's **CM bhavcopy** by hand, as in the daily routine. NSE's daily reports page lets you choose a past date. Keep NSE's file names.
+2. Drop the bhavcopy files **directly** into `data/inbox/`, in any order and in batches of any size. P1 checks each file on its own (tested with 275 files out of order on a copy of the data: 22 s to ingest, 3 s to rebuild the history).
+3. Past surveillance files (`REG1_IND`) are **optional** for the backfill. Paper trading only needs each day's current list, from the daily routine. Without past lists, a backtest over those months must run with the "no surveillance lists" known bias.
+4. Download corporate actions covering the **whole backfill range** (step "once a week" with a 14-month range). Otherwise a split inside the range shows up as an unexplained price jump, and the stock is adjusted wrongly.
+5. Run `uv run quantpilot-data status` and `uv run quantpilot-data verify`. Missing weekdays are listed as "missing, or a holiday not in the calendar".
+
+Past bhavcopies list every stock that traded on that day, including stocks later delisted, so the backfilled history has no survivorship bias.
+
 ## Checks
 
 ```bash
