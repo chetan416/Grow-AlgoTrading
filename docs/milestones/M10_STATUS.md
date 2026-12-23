@@ -14,6 +14,20 @@
 
 **Conclusion:** no P1 change is needed for the owner's backfill. The runbook is in [DATA_ROUTINE.md](../operations/DATA_ROUTINE.md), "Once, before paper trading".
 
+## Step 1: ADR-0014 and paper configuration
+
+`28f5a1c`.
+- [ADR-0014](../decisions/ADR-0014-paper-cycle-and-p2-jobs.md): the evening and morning jobs, the writer lock, idempotent steps, MISSED after 09:15. ADR-0001 is marked as amended.
+- `config/paper.json` and `paper/config.py`: capital ships as `null` and P2 refuses to start. The loader refuses an allocator looser than the PAPER risk limits, or a strategy disabled there.
+
+## Step 2: paper records and the portfolio fold
+
+- **`trading.db` schema 2** adds seven append-only tables: account, intents, intent status log, fills (`simulated = 1` enforced by a CHECK), share rescales, session snapshots, cycle steps. They are written through `storage/paper_ledger.py`.
+- **`execution/lifecycle.py`:** the intent states and the legal moves between them. An illegal move is refused before anything is written, so for example nothing can be submitted without an approval, and an unknown outcome is never resent.
+- **`paper/book.py`:** the portfolio is a fold of fills and rescales, booked through the same `SimPortfolio` primitives the backtest uses (`book`, `scale_shares`; `apply` now calls `book`). Test: the fold reproduces the M8 engine's cash, shares, costs and closed trade, with and without a 1:5 split during the hold.
+- **Design point found:** paper reloads a back-adjusted panel every evening, so the adj/raw factor stored at a buy date is on a different basis once a split appears. Paper therefore records each corporate action as a **share ratio measured on that day's panel** (`split_ratio`). The backtest's single panel gives the same ratio.
+- **Carry-over exits:** an exit that doesn't fill completely becomes a new intent at the next close, with its own risk decision and approval (single-use approvals). The M8 engine currently re-sends a carried exit without a new risk check. Step 4 aligns the two, under the replay check.
+
 ## Owner actions outstanding
 
 - The backfill itself: about 13 months of bhavcopies, plus corporate actions over the same range.

@@ -20,13 +20,19 @@ Tables, all append-only (UPDATE and DELETE refused by triggers):
 - ``risk_events``: the lockout log (``risk.lockout``);
 - ``events``: event envelopes for the Control Center (``RISK_APPROVED``,
   ``RISK_REJECTED``, ``LOCKOUT_ENTERED``, ``LOCKOUT_CLEARED``).
+
+Paper records (M10), written through :class:`growalgo.storage.paper_ledger.PaperLedger`:
+``paper_account``, ``order_intents``, ``intent_status``, ``paper_fills``,
+``position_rescales``, ``session_snapshots``, ``cycle_steps``. Also append-only.
 """
 
 from __future__ import annotations
 
 import json
+import sqlite3
 import threading
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -44,7 +50,7 @@ from growalgo.risk.lockout import Cause, EventKind, RiskEvent
 from growalgo.risk.model import OrderIntent, RiskDecision
 from growalgo.storage.eventlog import EVENTS_DDL, insert_event, next_sequence, open_writer
 
-SCHEMA_VERSION = "1"
+SCHEMA_VERSION = "2"  # 2: paper tables (M10)
 SOURCE = "risk-manager"
 
 _APPEND_ONLY = (
@@ -53,6 +59,13 @@ _APPEND_ONLY = (
     "approval_consumptions",
     "approval_refusals",
     "risk_events",
+    "paper_account",
+    "order_intents",
+    "intent_status",
+    "paper_fills",
+    "position_rescales",
+    "session_snapshots",
+    "cycle_steps",
 )
 
 DDL = (
@@ -106,6 +119,80 @@ CREATE TABLE IF NOT EXISTS risk_events (
     actor   TEXT NOT NULL,
     detail  TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS paper_account (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    at    TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS order_intents (
+    intent_id        TEXT PRIMARY KEY,
+    session          TEXT NOT NULL,
+    signal_date      TEXT NOT NULL,
+    strategy_id      TEXT NOT NULL,
+    strategy_version TEXT NOT NULL,
+    config_hash      TEXT NOT NULL,
+    symbol           TEXT NOT NULL,
+    side             TEXT NOT NULL CHECK (side IN ('BUY', 'SELL')),
+    quantity         INTEGER NOT NULL CHECK (quantity > 0),
+    reference_price  REAL NOT NULL,
+    limit_price      REAL,
+    stop_pct         REAL,
+    exit_rule        TEXT,
+    slippage_bps     REAL NOT NULL,
+    exit_reasons     TEXT NOT NULL,
+    proposed_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS order_intents_session ON order_intents (session);
+CREATE TABLE IF NOT EXISTS intent_status (
+    seq       INTEGER PRIMARY KEY,
+    intent_id TEXT NOT NULL REFERENCES order_intents (intent_id),
+    status    TEXT NOT NULL,
+    at        TEXT NOT NULL,
+    detail    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS intent_status_intent ON intent_status (intent_id, seq);
+CREATE TABLE IF NOT EXISTS paper_fills (
+    fill_id      INTEGER PRIMARY KEY,
+    intent_id    TEXT NOT NULL REFERENCES order_intents (intent_id),
+    session      TEXT NOT NULL,
+    status       TEXT NOT NULL,
+    quantity     INTEGER NOT NULL CHECK (quantity >= 0),
+    price        REAL NOT NULL,
+    raw_open     REAL NOT NULL,
+    slippage_bps REAL NOT NULL,
+    costs        REAL NOT NULL CHECK (costs >= 0),
+    factor       REAL,
+    simulated    INTEGER NOT NULL CHECK (simulated = 1),
+    recorded_at  TEXT NOT NULL,
+    UNIQUE (intent_id, session)
+);
+CREATE TABLE IF NOT EXISTS position_rescales (
+    seq     INTEGER PRIMARY KEY,
+    symbol  TEXT NOT NULL,
+    session TEXT NOT NULL,
+    factor  REAL NOT NULL,
+    ratio   REAL NOT NULL,
+    at      TEXT NOT NULL,
+    UNIQUE (symbol, session)
+);
+CREATE TABLE IF NOT EXISTS session_snapshots (
+    session      TEXT PRIMARY KEY,
+    equity       REAL NOT NULL,
+    cash         REAL NOT NULL,
+    exposure     REAL NOT NULL,
+    costs_cum    REAL NOT NULL,
+    strategy_pnl TEXT NOT NULL,
+    positions    TEXT NOT NULL,
+    simulated    INTEGER NOT NULL CHECK (simulated = 1),
+    recorded_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cycle_steps (
+    session      TEXT NOT NULL,
+    step         TEXT NOT NULL,
+    completed_at TEXT NOT NULL,
+    detail       TEXT NOT NULL,
+    PRIMARY KEY (session, step)
+);
 """
     + "".join(
         f"""CREATE TRIGGER IF NOT EXISTS {t}_no_update BEFORE UPDATE ON {t}
@@ -148,6 +235,36 @@ class TradingDB:
     @property
     def mode(self) -> TradingMode:
         return self._mode
+
+    @contextmanager
+    def transaction(self) -> Iterator[sqlite3.Connection]:
+        """One write transaction (BEGIN IMMEDIATE ... COMMIT, rolled back on error),
+        for sibling stores that share this file (``paper_ledger``)."""
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield self._conn
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+            self._conn.execute("COMMIT")
+
+    def read(self, sql: str, params: tuple[object, ...] = ()) -> list[sqlite3.Row]:
+        return list(self._conn.execute(sql, params))
+
+    def emit(  # noqa: PLR0913 - mirrors make_event's keyword-only contract
+        self,
+        type_: EventType,
+        outcome: Outcome,
+        summary: str,
+        *,
+        at: datetime,
+        source: str,
+        refs: EntityRefs | None = None,
+        payload: dict[str, object] | None = None,
+    ) -> None:
+        """Append an envelope inside the caller's ``transaction``."""
+        self._event(type_, outcome, summary, at=at, refs=refs, payload=payload, source=source)
 
     def close(self) -> None:
         self._conn.close()
@@ -345,10 +462,11 @@ class TradingDB:
         at: datetime,
         refs: EntityRefs | None = None,
         payload: dict[str, object] | None = None,
+        source: str = SOURCE,
     ) -> None:
         event = make_event(
-            source=SOURCE,
-            sequence=next_sequence(self._conn, SOURCE),
+            source=source,
+            sequence=next_sequence(self._conn, source),
             type=type_,
             mode=self._mode,
             summary=summary[:300],

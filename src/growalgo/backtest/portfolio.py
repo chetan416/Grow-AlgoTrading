@@ -96,13 +96,27 @@ class SimPortfolio:
         day = fill.session.astype("datetime64[D]").item()
         return order_costs(self.schedule, fill.order.side, notional, day, dp_charge=dp)
 
+    def costs_for(self, fill: SimFill) -> float:
+        """Explicit costs of a fill (both the schedule and any cost stress)."""
+        return self._costs(fill, fill.quantity * fill.price).total * self.cost_multiplier
+
     def apply(self, md: MarketData, fill: SimFill, t: int) -> None:
         """Book a fill that happened at the open of panel row ``t``."""
         if fill.quantity <= 0:
             return
+        self.book(fill, self.costs_for(fill), _factor(md, fill.order.symbol, t))
+
+    def book(self, fill: SimFill, costs: float, factor: float) -> None:
+        """Book a fill with its explicit costs and the symbol's adj/raw factor that day.
+
+        The primitive shared with paper trading, which replays recorded fills
+        (costs and factor as they were recorded) without a market panel.
+        """
+        if fill.quantity <= 0:
+            return
         o = fill.order
         notional = fill.quantity * fill.price
-        c = self._costs(fill, notional).total * self.cost_multiplier
+        c = costs
         self.costs_paid += c
         if o.side is Side.BUY:
             if o.symbol in self.positions:
@@ -111,7 +125,7 @@ class SimPortfolio:
             self.positions[o.symbol] = SimPosition(
                 o.identity, o.symbol, o.signal_date, fill.session, float(fill.quantity), notional, c
             )
-            self._factor[o.symbol] = _factor(md, o.symbol, t)
+            self._factor[o.symbol] = factor
             return
         pos = self.positions[o.symbol]
         if fill.quantity > math.floor(pos.shares + 1e-9):
@@ -142,14 +156,37 @@ class SimPortfolio:
 
     def apply_corporate_actions(self, md: MarketData, t: int) -> None:
         """Rescale held shares when ``adj / raw`` changed since the last session."""
-        for sym, pos in self.positions.items():
+        for sym in list(self.positions):
             f = _factor(md, sym, t)
             if math.isnan(f):
                 continue  # no bar today: rescale when the next bar arrives
-            prev = self._factor.get(sym, f)
-            if not math.isnan(prev) and abs(f / prev - 1) > 1e-9:
-                pos.shares *= f / prev
-            self._factor[sym] = f
+            self.rescale(sym, f)
+
+    def rescale(self, symbol: str, factor: float) -> float:
+        """Set a held symbol's adj/raw factor; returns the share multiplier applied
+        (1.0 when unchanged). Shared with paper trading's replay of recorded factors."""
+        pos = self.positions[symbol]
+        prev = self._factor.get(symbol, factor)
+        ratio = 1.0
+        if not math.isnan(prev) and abs(factor / prev - 1) > 1e-9:
+            ratio = factor / prev
+            pos.shares *= ratio
+        self._factor[symbol] = factor
+        return ratio
+
+    def scale_shares(self, symbol: str, ratio: float) -> None:
+        """Multiply a held position's shares by a corporate action's ratio.
+
+        Paper trading uses this with the ratio measured on the day's own panel:
+        it reloads a back-adjusted panel each evening, so a factor stored at the
+        buy date would be on a different adjustment basis than today's.
+        """
+        if not ratio > 0:
+            raise ValueError("a share ratio must be positive")
+        self.positions[symbol].shares *= ratio
+
+    def factor_of(self, symbol: str) -> float | None:
+        return self._factor.get(symbol)
 
     def strategy_pnl(self, md: MarketData, t: int) -> dict[str, tuple[float, float]]:
         """(net P&L to date, costs to date) per strategy, open positions marked at the
