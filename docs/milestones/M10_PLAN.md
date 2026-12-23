@@ -1,6 +1,6 @@
 # M10 — Paper trading (plan)
 
-> **Status:** **Proposed (2026-12-23), awaiting owner approval.** No M10 code exists yet. Decisions D1–D10 in §7 need the owner's answer; the recommended option is listed first.
+> **Status:** **Approved by the owner (2026-12-23)**, decisions D1–D10 as recommended (§7), including ADR-0014 (P2 as two launchd jobs) and the manual backfill of past bhavcopies (D10). **Paper capital (D3) not yet set**: P2 refuses to start until the owner writes it in `config/paper.json`.
 > **Scope limits:** paper only. No live orders, no Groww order endpoint, no data purchase, no capital commitment. Paper capital is a configurable number the owner sets, not an approval of real capital.
 
 ## 1. Objective
