@@ -1,9 +1,18 @@
-"""The morning cycle of paper trading (M10_PLAN §3.1 steps 8-10, ADR-0014).
+"""The morning cycle of paper trading (M10_PLAN §3.1 steps 7-10, ADR-0014).
 
-Before the open of session ``S``, for every intent the evening proposed for it:
+Before the open of session ``S``:
 
-1. risk decides with the morning's state (``risk.approvals.authorize``: the
-   decision and any approval are persisted before anything is returned);
+0. checks, once per session and before any decision (step ``morning.checks``):
+   the health inputs (P1's latest stored session against the panel's, and how
+   the last evening reconciled) go through ``risk.lockout.on_health``, so stale
+   data enters a STALE_DATA lockout that clears itself when data is current;
+   then the operator commands from ``control.db`` (``paper.commands``). Every
+   risk event is stamped with ``S`` so the replay applies it at the same point.
+   A command recorded after the checks waits for the next session: applied
+   after decisions were made, it would rewrite the order the replay assumes;
+1. for every intent the evening proposed for ``S``, risk decides with the
+   morning's state (``risk.approvals.authorize``: the decision and any approval
+   are persisted before anything is returned);
 2. each approved intent goes through ``execution.submit``: approval consumed,
    SUBMITTING persisted, the paper broker called once, an unknown outcome
    looked up and never resent.
@@ -17,15 +26,18 @@ later in the day (D5). A crashed run is run again: an intent already decided
 keeps its persisted decision (deciding it twice would be refused as a
 duplicate), and one already sent is not sent again.
 
-Step 5 of M10 adds operator commands and P1's data status.
+Every run leaves a record (D7, "every cycle completed or its miss recorded"):
+``morning.done`` with its counts, or ``morning.blocked`` with the reason it
+could not run (the previous evening not completed, commands unreadable).
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -35,12 +47,20 @@ from growalgo.domain.modes import TradingMode
 from growalgo.domain.trading import Side
 from growalgo.execution.lifecycle import IntentStatus
 from growalgo.execution.submit import submit
+from growalgo.observability.events import ErrorInfo, EventType, Outcome
 from growalgo.paper.book import fold
+from growalgo.paper.commands import (
+    CommandOutcome,
+    CommandsUnreadableError,
+    apply_commands,
+    read_commands,
+)
 from growalgo.paper.evening import DONE as EVENING_DONE
+from growalgo.paper.evening import reconciliation_status
 from growalgo.paper.run import OutOfOrderError, PaperBooks, PaperRun
 from growalgo.risk.approvals import authorize
-from growalgo.risk.lockout import Cause, peak_equity, view
 from growalgo.risk.lockout import fold as fold_risk
+from growalgo.risk.lockout import on_health, peak_equity, view
 from growalgo.risk.model import (
     DataStatus,
     Health,
@@ -53,6 +73,10 @@ from growalgo.storage.paper_ledger import IntentRecord
 from growalgo.strategies.market import MarketData
 
 IST = ZoneInfo("Asia/Kolkata")
+SOURCE = "paper-cycle"
+CHECKS = "morning.checks"
+DONE = "morning.done"
+BLOCKED = "morning.blocked"
 
 
 @dataclass
@@ -62,6 +86,19 @@ class MorningReport:
     rejected: list[str] = field(default_factory=list)
     outcomes: dict[str, IntentStatus] = field(default_factory=dict)  # intent_id -> after submit
     missed: list[str] = field(default_factory=list)
+    commands: list[CommandOutcome] = field(default_factory=list)
+    data_status: DataStatus = DataStatus.UNKNOWN
+    reconciliation: Reconciliation = Reconciliation.UNKNOWN
+
+
+def data_status(panel_latest: date, p1_latest: date | None, prev: date) -> DataStatus:
+    """CURRENT when both the panel the evening used and P1's ``market.db`` hold
+    the session before this one. P1 unreadable (``None``) is UNKNOWN: risk's
+    ``data.current`` rule then rejects, as for STALE (fail closed). P1 holding
+    a later session is fine: decisions use only data up to ``prev``."""
+    if p1_latest is None:
+        return DataStatus.UNKNOWN
+    return DataStatus.CURRENT if panel_latest == prev and p1_latest >= prev else DataStatus.STALE
 
 
 async def run_morning(  # noqa: PLR0913 - the cycle's inputs
@@ -71,17 +108,50 @@ async def run_morning(  # noqa: PLR0913 - the cycle's inputs
     session: date,
     *,
     clock: Callable[[], datetime],
+    control_db: Path,
+    p1_latest: date | None,
     submit_by: time = time(9, 15),
     lookups: int = 3,
     delay_s: float = 2.0,
 ) -> MorningReport:
-    """Decide and submit the intents for ``session``. ``md`` ends at the previous session."""
+    """Decide and submit the intents for ``session``. ``md`` ends at the previous
+    session; ``p1_latest`` is the latest session in P1's ``market.db`` (``None``
+    if it could not be read)."""
     ledger, cal = books.ledger, books.calendar
     books.require_verified(session)
     prev = cal.previous_trading_day(session)
     if prev >= run.start and EVENING_DONE not in ledger.steps_done(prev):
+        _blocked(books, session, clock(), f"the evening of {prev} has not completed")
         raise OutOfOrderError(f"the evening of {prev} has not completed: nothing to decide")
     report = MorningReport(session)
+    if DONE in ledger.steps_done(session):
+        return report  # complete: a command recorded since waits for the next session
+    t = len(md.dates) - 1
+    panel_latest: date = md.dates[t].astype("datetime64[D]").item()
+    report.data_status = data_status(panel_latest, p1_latest, prev)
+    report.reconciliation = reconciliation_status(ledger)
+    if CHECKS not in ledger.steps_done(session):
+        try:
+            commands = read_commands(control_db)
+        except CommandsUnreadableError as exc:
+            _blocked(books, session, clock(), str(exc))
+            raise
+        _health(books, session, report, clock())
+        report.commands = apply_commands(
+            run,
+            books,
+            commands,
+            session=session,
+            reconciliation=report.reconciliation,
+            now=clock(),
+        )
+        ledger.mark_step(
+            session,
+            CHECKS,
+            at=clock(),
+            detail=f"data {report.data_status.value}, reconciliation"
+            f" {report.reconciliation.value}, {len(report.commands)} command(s)",
+        )
     proposed = ledger.intents(session=session)
     exits = [r for r in proposed if r.intent.side is Side.SELL]
     entries = [r for r in proposed if r.intent.side is Side.BUY]
@@ -93,7 +163,7 @@ async def run_morning(  # noqa: PLR0913 - the cycle's inputs
     for r in exits + entries:
         st = ledger.status(r.intent.intent_id)
         if st is IntentStatus.PROPOSED and not late():
-            _decide(run, books, md, r, session, prev, clock(), report)
+            _decide(run, books, md, r, session, clock(), report)
         elif st is IntentStatus.PROPOSED:
             _miss(books, r, clock(), submit_by, report)
     for r in exits + entries:
@@ -115,7 +185,55 @@ async def run_morning(  # noqa: PLR0913 - the cycle's inputs
             lookups=lookups,
             delay_s=delay_s,
         )
+    _done(books, report, clock())
     return report
+
+
+def _health(books: PaperBooks, session: date, report: MorningReport, now: datetime) -> None:
+    """Health lockouts from the morning's inputs, stamped for the replay. The
+    paper broker is local, so it is always healthy; M12 measures the real one."""
+    db = books.db
+    events = on_health(
+        fold_risk(db.risk_events()),
+        data=report.data_status,
+        broker=Health.HEALTHY,
+        reconciliation=report.reconciliation,
+        at=now.astimezone(UTC),
+    )
+    db.append_risk_events([replace(e, session=session) for e in events])
+
+
+def _done(books: PaperBooks, rep: MorningReport, now: datetime) -> None:
+    sent = sum(1 for s in rep.outcomes.values() if s is IntentStatus.SUBMITTED)
+    detail = (
+        f"{len(rep.approved)} approved, {len(rep.rejected)} rejected, {sent} sent,"
+        f" {len(rep.missed)} missed; data {rep.data_status.value}"
+    )
+    books.ledger.mark_step(rep.session, DONE, at=now, detail=detail)
+    with books.db.transaction():
+        books.db.emit(
+            EventType.TASK_COMPLETED,
+            Outcome.OK,
+            f"paper morning of {rep.session} completed: {detail}",
+            at=now,
+            source=SOURCE,
+            payload={"simulated": True, "session": rep.session.isoformat()},
+        )
+
+
+def _blocked(books: PaperBooks, session: date, now: datetime, why: str) -> None:
+    """Record a morning that could not run. Its intents are later MISSED or EXPIRED."""
+    books.ledger.mark_step(session, BLOCKED, at=now, detail=why[:300])
+    with books.db.transaction():
+        books.db.emit(
+            EventType.TASK_FAILED,
+            Outcome.ERROR,
+            f"paper morning of {session} did not run: {why}"[:300],
+            at=now,
+            source=SOURCE,
+            error=ErrorInfo(category="PAPER_CYCLE", code="MORNING_BLOCKED", message=why[:1000]),
+            payload={"simulated": True, "session": session.isoformat()},
+        )
 
 
 def _miss(books: PaperBooks, r: IntentRecord, now: datetime, by: time, rep: MorningReport) -> None:
@@ -147,7 +265,6 @@ def _decide(  # noqa: PLR0913, PLR0917 - one decision's context
     md: MarketData,
     r: IntentRecord,
     session: date,
-    prev: date,
     now: datetime,
     rep: MorningReport,
 ) -> None:
@@ -157,7 +274,7 @@ def _decide(  # noqa: PLR0913, PLR0917 - one decision's context
         auth = authorize(
             books.db,
             i,
-            context=_context(run, books, md, i.side is Side.BUY, session, prev, now),
+            context=_context(run, books, md, i.side is Side.BUY, session, now, rep),
             limits=run.limits,
             config_hash=run.risk_hash,
             calendar=books.calendar,
@@ -177,8 +294,8 @@ def _context(  # noqa: PLR0913, PLR0917
     md: MarketData,
     entry: bool,
     session: date,
-    prev: date,
     now: datetime,
+    rep: MorningReport,
 ) -> RiskContext:
     """The morning's state, built the way the backtest's risk bridge builds it."""
     ledger, db = books.ledger, books.db
@@ -218,10 +335,8 @@ def _context(  # noqa: PLR0913, PLR0917
         entries_today=db.entries_approved(session) if entry else {},
         intents_approved=db.approved_intent_ids(),
         latest_session=latest,
-        data_status=DataStatus.CURRENT if latest == prev else DataStatus.STALE,
+        data_status=rep.data_status,
         restricted=frozenset(str(s) for s in md.symbols[np.flatnonzero(flags)]),
         broker=Health.HEALTHY,
-        reconciliation=Reconciliation.MISMATCH
-        if Cause.RECONCILIATION in state.active
-        else Reconciliation.MATCHED,
+        reconciliation=rep.reconciliation,
     )

@@ -59,7 +59,7 @@ from growalgo.risk.lockout import (
     view,
 )
 from growalgo.risk.lockout import fold as fold_risk
-from growalgo.risk.model import RiskContext
+from growalgo.risk.model import Reconciliation, RiskContext
 from growalgo.storage.paper_ledger import (
     RECONCILER,
     FillRecord,
@@ -73,6 +73,7 @@ from growalgo.strategies.market import MarketData
 
 STEPS = ("rescales", "expire", "fills", "snapshot", "risk", "propose", "reconcile", "replay")
 DONE = "evening.done"
+MATCHED = "matched"  # how the reconcile and replay steps' details start when clean
 SOURCE = "paper-cycle"
 
 _FILL_STATUS = {
@@ -154,6 +155,18 @@ async def run_evening(  # noqa: PLR0913 - the cycle's inputs, keyword-only after
             payload={"simulated": True, "session": session.isoformat(), "steps": report.ran},
         )
     return report
+
+
+def reconciliation_status(ledger: PaperLedger) -> Reconciliation:
+    """How the last completed evening reconciled: MATCHED only if both its
+    self-reconciliation and its replay check were clean. Before any evening
+    there is nothing to disagree about."""
+    last = ledger.last_session_with(DONE)
+    if last is None:
+        return Reconciliation.MATCHED
+    steps = ledger.step_details(last)
+    clean = all(steps.get(step_name(s), "").startswith(MATCHED) for s in ("reconcile", "replay"))
+    return Reconciliation.MATCHED if clean else Reconciliation.MISMATCH
 
 
 def _row_of(md: MarketData, session: date) -> int:
@@ -508,7 +521,7 @@ class _Cycle:
                 )
         if diffs:
             self._halt("paper ledger and paper broker disagree: " + diffs[0])
-        return "matched" if not diffs else "; ".join(diffs)[:300]
+        return MATCHED if not diffs else "; ".join(diffs)[:300]
 
     # --- 8. the replay check ----------------------------------------------------------
 
@@ -541,7 +554,7 @@ class _Cycle:
         if not rep.matched:
             first = rep.unexplained[0]
             self._halt(f"replay differs from paper ({first.session}: {first.what})")
-        return rep.summary()
+        return f"{MATCHED if rep.matched else 'differences'}: {rep.summary()}"
 
     def _halt(self, detail: str) -> None:
         """Enter a RECONCILIATION lockout before the next session's decisions."""

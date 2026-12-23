@@ -23,7 +23,9 @@ Tables, all append-only (UPDATE and DELETE refused by triggers):
 
 Paper records (M10), written through :class:`growalgo.storage.paper_ledger.PaperLedger`:
 ``paper_account``, ``order_intents``, ``intent_status``, ``paper_fills``,
-``position_rescales``, ``session_snapshots``, ``cycle_steps``; and the paper
+``position_rescales``, ``session_snapshots``, ``cycle_steps``,
+``applied_commands`` (each operator command from ``control.db`` handled once,
+with its outcome; step 5); and the paper
 broker's own order book (``paper_broker_orders``, ``paper_broker_states``),
 kept apart from the engine's records so reconciliation compares two sources.
 Also append-only.
@@ -59,7 +61,7 @@ from growalgo.risk.lockout import Cause, EventKind, RiskEvent
 from growalgo.risk.model import OrderIntent, RiskDecision
 from growalgo.storage.eventlog import EVENTS_DDL, insert_event, next_sequence, open_writer
 
-SCHEMA_VERSION = "2"  # 2: paper tables (M10)
+SCHEMA_VERSION = "3"  # 2: paper tables (M10); 3: applied_commands (M10 step 5)
 SOURCE = "risk-manager"
 
 _APPEND_ONLY = (
@@ -77,6 +79,7 @@ _APPEND_ONLY = (
     "cycle_steps",
     "paper_broker_orders",
     "paper_broker_states",
+    "applied_commands",
 )
 
 DDL = (
@@ -213,6 +216,14 @@ CREATE TABLE IF NOT EXISTS paper_broker_states (
     session         TEXT,
     remark          TEXT,
     at              TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS applied_commands (
+    command_id TEXT PRIMARY KEY,
+    session    TEXT NOT NULL,
+    applied_at TEXT NOT NULL,
+    command    TEXT NOT NULL,
+    outcome    TEXT NOT NULL CHECK (outcome IN ('APPLIED', 'REFUSED')),
+    detail     TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS cycle_steps (
     session      TEXT NOT NULL,
@@ -442,30 +453,87 @@ class TradingDB:
             return
         with self._lock, self._conn:
             self._conn.execute("BEGIN IMMEDIATE")
-            for e in events:
-                self._conn.execute(
-                    "INSERT INTO risk_events (at, kind, cause, session, value, actor, detail)"
-                    " VALUES (?,?,?,?,?,?,?)",
-                    (
-                        _ts(e.at),
-                        e.kind.value,
-                        None if e.cause is None else e.cause.value,
-                        None if e.session is None else e.session.isoformat(),
-                        e.value,
-                        e.actor,
-                        e.detail,
-                    ),
-                )
-                if e.kind in (EventKind.ENTER, EventKind.CLEAR) and e.cause is not None:
-                    entered = e.kind is EventKind.ENTER
-                    self._event(
-                        EventType.LOCKOUT_ENTERED if entered else EventType.LOCKOUT_CLEARED,
-                        Outcome.INFO,
-                        f"{e.cause.value} {'entered' if entered else 'cleared'}: {e.detail}"[:300],
-                        at=e.at,
-                        payload={"cause": e.cause.value, "actor": e.actor},
-                    )
+            self._insert_risk_events(events)
             self._conn.execute("COMMIT")
+
+    def _insert_risk_events(self, events: Sequence[RiskEvent]) -> None:
+        for e in events:
+            self._conn.execute(
+                "INSERT INTO risk_events (at, kind, cause, session, value, actor, detail)"
+                " VALUES (?,?,?,?,?,?,?)",
+                (
+                    _ts(e.at),
+                    e.kind.value,
+                    None if e.cause is None else e.cause.value,
+                    None if e.session is None else e.session.isoformat(),
+                    e.value,
+                    e.actor,
+                    e.detail,
+                ),
+            )
+            if e.kind in (EventKind.ENTER, EventKind.CLEAR) and e.cause is not None:
+                entered = e.kind is EventKind.ENTER
+                self._event(
+                    EventType.LOCKOUT_ENTERED if entered else EventType.LOCKOUT_CLEARED,
+                    Outcome.INFO,
+                    f"{e.cause.value} {'entered' if entered else 'cleared'}: {e.detail}"[:300],
+                    at=e.at,
+                    payload={"cause": e.cause.value, "actor": e.actor},
+                )
+
+    # --- operator commands -----------------------------------------------------------
+
+    def command_applied(self, command_id: str) -> bool:
+        row = self._conn.execute(
+            "SELECT 1 FROM applied_commands WHERE command_id = ?", (command_id,)
+        ).fetchone()
+        return row is not None
+
+    def record_command(  # noqa: PLR0913 - one command's outcome, keyword-only
+        self,
+        *,
+        command_id: str,
+        command: str,
+        session: date,
+        applied: bool,
+        detail: str,
+        events: Sequence[RiskEvent],
+        at: datetime,
+        trace_id: str | None,
+        source: str,
+    ) -> None:
+        """Record a command's outcome with the risk events it caused, in one
+        transaction, so a crash cannot leave a lockout without its record (or
+        the reverse) and a rerun never applies a command twice."""
+        outcome = "APPLIED" if applied else "REFUSED"
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            self._conn.execute(
+                "INSERT INTO applied_commands VALUES (?,?,?,?,?,?)",
+                (command_id, session.isoformat(), _ts(at), command, outcome, detail),
+            )
+            self._insert_risk_events(events)
+            self._event(
+                EventType.OPERATOR_COMMAND,
+                Outcome.OK if applied else Outcome.REJECTED,
+                f"{command} {'applied' if applied else 'refused'} before the paper session"
+                f" {session}: {detail}"[:300],
+                at=at,
+                source=source,
+                trace_id=trace_id,
+                parent_event_id=command_id,
+                payload={
+                    "command": command,
+                    "status": outcome,
+                    "session": session.isoformat(),
+                    "detail": detail[:1000],
+                    "simulated": True,
+                },
+            )
+            self._conn.execute("COMMIT")
+
+    def applied_commands(self) -> list[dict[str, object]]:
+        return [dict(r) for r in self._conn.execute("SELECT * FROM applied_commands")]
 
     def risk_events(self) -> list[RiskEvent]:
         rows = self._conn.execute("SELECT * FROM risk_events ORDER BY seq").fetchall()
@@ -495,6 +563,8 @@ class TradingDB:
         payload: dict[str, object] | None = None,
         error: ErrorInfo | None = None,
         source: str = SOURCE,
+        trace_id: str | None = None,
+        parent_event_id: str | None = None,
     ) -> None:
         event = make_event(
             source=source,
@@ -502,6 +572,8 @@ class TradingDB:
             type=type_,
             mode=self._mode,
             summary=summary[:300],
+            trace_id=trace_id,
+            parent_event_id=parent_event_id,
             outcome=outcome,
             refs=refs,
             payload=payload,  # type: ignore[arg-type]

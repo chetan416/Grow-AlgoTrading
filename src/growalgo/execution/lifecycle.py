@@ -34,7 +34,8 @@ class IntentStatus(StrEnum):
 S = IntentStatus
 TRANSITIONS: dict[IntentStatus, frozenset[IntentStatus]] = {
     S.PROPOSED: frozenset({S.RISK_APPROVED, S.RISK_REJECTED, S.MISSED, S.EXPIRED, S.CANCELLED}),
-    S.RISK_APPROVED: frozenset({S.SUBMITTING, S.MISSED, S.EXPIRED}),
+    # CANCELLED: an operator cancel before it was sent (approval left unused)
+    S.RISK_APPROVED: frozenset({S.SUBMITTING, S.MISSED, S.EXPIRED, S.CANCELLED}),
     S.SUBMITTING: frozenset({S.SUBMITTED, S.UNKNOWN_PENDING_RECON, S.NOT_SENT, S.BROKER_REJECTED}),
     S.SUBMITTED: frozenset({S.FILLED, S.PARTIAL, S.NOT_FILLED, S.CANCELLED}),
     S.UNKNOWN_PENDING_RECON: frozenset({S.SUBMITTED, S.RECON_NOT_FOUND}),

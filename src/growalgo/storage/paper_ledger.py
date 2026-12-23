@@ -340,6 +340,12 @@ class PaperLedger:
         )
         return {r[0] for r in rows}
 
+    def step_details(self, session: date) -> dict[str, str]:
+        rows = self.db.read(
+            "SELECT step, detail FROM cycle_steps WHERE session = ?", (session.isoformat(),)
+        )
+        return {r[0]: r[1] for r in rows}
+
     def last_session_with(self, step: str) -> date | None:
         rows = self.db.read("SELECT max(session) FROM cycle_steps WHERE step = ?", (step,))
         return None if rows[0][0] is None else date.fromisoformat(rows[0][0])

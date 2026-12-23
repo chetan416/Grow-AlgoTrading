@@ -111,7 +111,14 @@ COMMAND_ROUTES: dict[str, str] = {
     "resume": "RESUME",
     "mode-paper": "SET_MODE_PAPER",
 }
-AWAITING_P2 = "Recorded in control.db. The trading engine (P2) decides; it is not running yet."
+AWAITING_P2 = (
+    "Recorded in control.db. The next paper morning run applies it before any decision;"
+    " its outcome appears on this trace."
+)
+AWAITING_P1 = (
+    "Recorded in control.db. The market data process (P1) applies it on its next pass;"
+    " its outcome appears on this trace."
+)
 STREAM_POLL_S = 0.5
 STREAM_PING_S = 5.0
 IMPORT_POLL_S = 1.0
@@ -408,7 +415,7 @@ def create_app(config: P3Config) -> FastAPI:  # noqa: PLR0915 - route table in o
                 command=command,  # type: ignore[arg-type]
                 target=target,
                 status="RECORDED",
-                detail=AWAITING_P2,
+                detail=AWAITING_P2 if target is None else AWAITING_P1,
                 trace_id=stored.event.trace_id,
                 stream_seq=stored.stream_seq,
             ),

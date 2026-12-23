@@ -56,7 +56,7 @@
 - **`paper/replay.py`.** Each evening the M8 engine is re-run over the paper period. It is given two facts paper recorded that a backtest can't know: the external lockout events (operator, data, broker and reconciliation), each applied before the decisions of the session it preceded; and the orders that never reached an open (`not_sent`). Everything else is recomputed and compared: proposals, risk verdicts, fills to half a paisa, closes, per-strategy P&L, positions and risk marks.
   - A difference is *explained* only when paper's risk rejected an order on a rule about a fact the backtest assumes healthy (order window, data, broker, reconciliation).
   - Any other difference enters a RECONCILIATION lockout for the next session, which also blocks exits (M9 D3). So does a self-reconciliation difference.
-- **`paper/morning.py` (core only).** It exists now because the tests need whole cycles: risk decides, exits first and then entries in the allocator's order, each approved entry using budget; every approval is submitted through `execution/submit.py`; orders not submitted by 09:15 are recorded MISSED. A rerun keeps a decision already recorded rather than deciding twice. Operator commands and P1's data status come in step 5.
+- **`paper/morning.py` (core only).** It exists now because the tests need whole cycles: risk decides, exits first and then entries in the allocator's order, each approved entry using budget; every approval is submitted through `execution/submit.py`; orders not submitted by 09:15 are recorded MISSED. A rerun keeps a decision already recorded rather than deciding twice. Operator commands and P1's data status were added in step 5.
 - **Engine changes, in step with paper** (`backtest/engine.py`):
   - A decided exit stands until its shares are sold. Each close re-issues it as a new order with a new risk check, and the strategy is not asked again.
   - Its quantity is fixed at the close, so a split before the fill leaves the extra shares for the next close.
@@ -81,6 +81,35 @@
     - rolling kernels work in 16 MB blocks instead of 64.
   - **Peak now ~660 MB** for one evening (panel ~550 MB, strategies ~110 MB), in about 1.5 s. That is still above the 600 MB target, and a full 550-day panel (~375 sessions) would be larger, roughly 800 MB by row count. **Open for the owner** (see the step 4 report).
   - On the same copy, one evening, morning and evening ran clean on real configs: 5 entries proposed, approved, filled and settled, replay matched.
+
+## Step 5: the morning's checks, operator commands, missed runs
+
+- **Order of a morning** (`paper/morning.py`), once per session and before any decision (step `morning.checks`):
+  1. **Health.** Data status comes from P1's latest stored session in `market.db` and the panel's last row. Both must hold the session before this one, else STALE; P1 unreadable is UNKNOWN. Either way `data.current` rejects (fail closed), and `on_health` enters a STALE_DATA lockout that clears itself once data is current. The reconciliation input is now how the last evening actually reconciled (its reconcile and replay steps both "matched"). Before, it was read off the lockout itself, so a RECONCILIATION halt could never have been resumed.
+  2. **Operator commands** (`paper/commands.py`), read from `control.db` read-only; only those with no target (P1's service commands carry one). Each is applied once, oldest first:
+     - `LOCKOUT_NEW_ENTRIES`: OPERATOR lockout (REDUCE_ONLY, exits allowed);
+     - `RESUME`: clears what the operator may clear, through `on_operator_resume`. A RECONCILIATION halt only once the last evening matched; automatic causes refused with the reason;
+     - `CANCEL_PENDING_ENTRIES`: this session's unsent entries become CANCELLED. Exits are kept. Orders already sent are not touched, because a paper order sent before an open counts as filled at it;
+     - `SET_MODE_PAPER`: nothing to change.
+  3. Then decisions and submission, as in step 4.
+- **Recorded once, atomically.** The outcome (APPLIED or REFUSED) goes in a new append-only `applied_commands` table (trading.db schema 3), in the same transaction as the risk events it caused, with an OPERATOR_COMMAND event on the operator's trace (P3 imports it, so the command and its outcome appear together).
+- **Timing rules, for the replay.** Every risk event from the checks is stamped with the session it precedes, so the engine applies it at the same point. Two consequences:
+  - commands are applied in the **morning only**: in the evening, a lockout would change that evening's sizing, which the engine applies after sizing;
+  - a command recorded **after** a session's checks waits for the next session, even if the morning is rerun.
+- **Every morning leaves a record** (D7): `morning.done` with counts, or `morning.blocked` with the reason (previous evening not completed; `control.db` present but unreadable, where the morning refuses to run rather than ignore a kill switch it cannot read). Its intents are then MISSED or EXPIRED as before.
+- **Lifecycle:** RISK_APPROVED → CANCELLED added (an operator cancel before sending; the approval is left unused).
+- **P3:** the "command recorded" message now says which process applies it (paper morning run, or P1).
+- **Tests** (`tests/test_paper_commands.py`, 9), with the replay checked every evening:
+  - kill switch then resume, each applied once and on the operator's trace;
+  - cancel;
+  - a command after the checks waiting a session;
+  - resume refused while reconciliation disagrees;
+  - stale P1 data locking entries, then clearing itself;
+  - the data-status rule;
+  - both blocked mornings recorded;
+  - only P2's commands read;
+  - SET_MODE_PAPER.
+- **Known limit:** a replay difference that is not a bug but is not in the explained list keeps reconciliation MISMATCH every evening, so RESUME stays refused. Today the only way out is a code change that explains it. An "acknowledge difference" command would need its own decision (M12 reconciliation is the natural place).
 
 ## Control Center pages (owner request, 2026-12-23)
 

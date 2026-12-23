@@ -171,7 +171,7 @@ class TestCommands:
         assert r.status_code == 202, r.text
         data = r.json()["data"]
         assert data["status"] == "RECORDED"
-        assert "not running" in data["detail"]
+        assert "next paper morning run" in data["detail"]
         event = live_events(client)[-1]["event"]
         assert event["type"] == "OPERATOR_COMMAND"
         assert event["category"] == "AUDIT"

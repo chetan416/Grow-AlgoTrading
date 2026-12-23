@@ -105,10 +105,19 @@ class Paper:
     def strategies(self, md: MarketData) -> list[Stub]:
         return [Stub(StubConfig(version="1.0.0"), md)]
 
+    control_db: Path | None = None  # none: the Control Center never ran
+
     async def morning(self, t: int, hh: int = 9, mm: int = 5) -> Any:
         d = day(self.md, t)
         return await run_morning(
-            self.run, self.books, self.md.truncate(t - 1), d, clock=lambda: at(d, hh, mm), delay_s=0
+            self.run,
+            self.books,
+            self.md.truncate(t - 1),
+            d,
+            clock=lambda: at(d, hh, mm),
+            control_db=self.control_db or self.books.db.path.parent / "no-control.db",
+            p1_latest=day(self.md, t - 1),
+            delay_s=0,
         )
 
     async def evening(self, t: int) -> EveningReport:
@@ -318,7 +327,9 @@ async def test_reruns_and_interrupted_runs_write_nothing_twice(
     assert len(ledger.fills()) == 1  # not settled twice
     assert len(ledger.snapshots()) == BUY_AT + 2
     assert (await paper.evening(BUY_AT + 1)).ran == []  # complete: nothing to do
-    assert {step_name(s) for s in STEPS} | {DONE} == ledger.steps_done(day(md, BUY_AT + 1))
+    morning = {"morning.checks", "morning.done"}
+    evening = {step_name(s) for s in STEPS} | {DONE}
+    assert evening | morning == ledger.steps_done(day(md, BUY_AT + 1))
 
 
 @pytest.mark.asyncio

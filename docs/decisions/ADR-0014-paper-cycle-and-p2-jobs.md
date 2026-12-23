@@ -27,6 +27,7 @@ Rules:
 - **One writer.** Both jobs take `data/p2.lock`. A second job that finds the lock held exits without doing anything. The OS releases the lock if a job dies.
 - **Idempotent steps.** Every write is keyed by session and `intent_id`. A job that crashed is finished by the next job, which folds the logs and redoes only the missing steps.
 - **Late runs are not "fixed".** If the Mac was asleep, launchd starts the job on wake. The morning job then finds it is past 09:15 and records MISSED. A daily bar cannot say what price was available at 11:00 (D5).
+- **Operator commands are applied in the morning only, before the session's first decision** (M10 step 5). A command recorded later waits for the next session. Either way the replay applies it where paper did: the engine sizes entries at the close and applies external risk events after sizing.
 - **Missing data stalls the cycle.** With no new session there are no fills and no signals. The data status turns stale and blocks entries until the file arrives (D6).
 - **Resource limits.** Each job loads the panel it needs (about 550 calendar days), stays within P2's 600 MB, and exits.
 
